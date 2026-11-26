@@ -192,7 +192,7 @@ func (in *Inspector) inspectMirror(ctx context.Context, path, mirror, boundary s
 	var root string
 	var err error
 	if boundary != "" {
-		root, err = resolveImportDirectory(boundary, path, true)
+		root, err = resolveImportDirectory(boundary, path)
 		if err != nil {
 			r.Identity.Path = path
 			blocker := importPathBlocker(path, err)

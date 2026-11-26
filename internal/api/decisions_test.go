@@ -436,7 +436,6 @@ func TestADecisionIsSeenAndAnsweredInTheActorsSessionAndInvisibleInAnotherUsers(
 }
 
 func TestThroughAnHTTPSSessionTheOwnerAccountRunsATaskAndAnotherUserIsRefusedEach(t *testing.T) {
-	trustImportRoots(t)
 	runner := &recordingRunner{}
 	g, err := source.Resolve(context.Background(), canonicalTemp(t))
 	if err != nil {

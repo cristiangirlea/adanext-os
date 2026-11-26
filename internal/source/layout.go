@@ -288,7 +288,7 @@ func resolveWithinImportRoot(boundary, path string, directory, optional bool) (s
 			return "", &Blocker{Code: BlockEscapingLink, Paths: []string{path}}
 		}
 	}
-	target, err := resolveImportDirectory(boundary, target, false)
+	target, err := resolveImportDirectory(boundary, target)
 	if err == nil && !directory {
 		target = filepath.Join(target, filepath.Base(path))
 		err = checkImportFileBoundary(target)
@@ -302,8 +302,8 @@ func resolveWithinImportRoot(boundary, path string, directory, optional bool) (s
 	return "", importPathBlocker(path, err)
 }
 
-func resolveImportDirectory(boundary, path string, checkWalkPermissions bool) (string, error) {
-	dir, err := openBoundImportDirectory(boundary, path, checkWalkPermissions)
+func resolveImportDirectory(boundary, path string) (string, error) {
+	dir, err := openBoundImportDirectory(boundary, path)
 	if err != nil {
 		return "", err
 	}

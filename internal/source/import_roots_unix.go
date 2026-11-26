@@ -23,11 +23,10 @@ func importDirectoryPath(dir *os.File) (string, error) {
 	return dir.Name(), nil
 }
 
-func walkImportDirectory(volume string, parts []string, rootDepth int, list, checkPermissions bool, anchor *os.File) (*os.File, error) {
+func walkImportDirectory(volume string, parts []string, rootDepth int, list bool, anchor *os.File) (*os.File, error) {
 	fd := unix.AT_FDCWD
 	var dir *os.File
 	name, full := volume, volume
-	topDepth := importPermissionTopDepth(volume, parts, rootDepth)
 	for depth := 0; ; depth++ {
 		access := importSearchAccess
 		if list && depth == len(parts) {
@@ -52,28 +51,10 @@ func walkImportDirectory(volume string, parts []string, rootDepth int, list, che
 			dir.Close()
 			return nil, errLink
 		}
-		if checkPermissions && depth >= topDepth {
-			if err := importPermissionCheck(dir, depth < rootDepth, depth == topDepth); err != nil {
-				dir.Close()
-				return nil, err
-			}
-		}
 		if depth == len(parts) {
 			return dir, nil
 		}
 		name = parts[depth]
 		full = filepath.Join(full, name)
 	}
-}
-
-func checkImportPermissions(dir *os.File, ancestor, _ bool) error {
-	var st unix.Stat_t
-	if err := unix.Fstat(int(dir.Fd()), &st); err != nil {
-		return err
-	}
-	if (st.Uid != 0 && st.Uid != uint32(os.Geteuid())) ||
-		(st.Mode&0o022 != 0 && (!ancestor || st.Mode&unix.S_ISVTX == 0)) {
-		return writableImportRoot()
-	}
-	return nil
 }

@@ -48,7 +48,6 @@ func mustPrepare(t *testing.T, w *Workspaces, dir string, c Capture, id string) 
 }
 
 func TestChooserWorkspaceRechecksAlternateBoundary(t *testing.T) {
-	trustImportRoots(t)
 	root := tempDir(t)
 	git(t, root, "init", "-q", "-b", "main")
 	git(t, root, "commit", "-q", "--allow-empty", "-m", "start")
@@ -68,7 +67,6 @@ func TestChooserWorkspaceRechecksAlternateBoundary(t *testing.T) {
 }
 
 func TestChooserWorkspaceRefusesBlockerAfterBuildingMirror(t *testing.T) {
-	trustImportRoots(t)
 	root := tempDir(t)
 	git(t, root, "init", "-q", "-b", "main")
 	git(t, root, "commit", "-q", "--allow-empty", "-m", "start")

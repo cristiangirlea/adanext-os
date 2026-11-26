@@ -10,12 +10,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-
-	"github.com/cristiangirlea/ada-os/internal/artifact"
 )
 
 func TestBrowseListsOnlySortedChildDirectoriesAndReportsItsLimit(t *testing.T) {
-	trustImportRoots(t)
 	root := tempDir(t)
 	for i := 1000; i >= 0; i-- {
 		if err := os.Mkdir(filepath.Join(root, fmt.Sprintf("d%04d", i)), 0700); err != nil {
@@ -37,7 +34,6 @@ func TestBrowseListsOnlySortedChildDirectoriesAndReportsItsLimit(t *testing.T) {
 }
 
 func TestChooserRefusesDirectoryLinksAndTheirDescendants(t *testing.T) {
-	trustImportRoots(t)
 	for _, kind := range []string{"symlink", "junction"} {
 		t.Run(kind, func(t *testing.T) {
 			root, out := tempDir(t), tempDir(t)
@@ -92,7 +88,6 @@ func TestSnapshotCandidatesExcludePathsRejectedBySelection(t *testing.T) {
 }
 
 func TestChooserRepositoryPointersStayWithinRoot(t *testing.T) {
-	trustImportRoots(t)
 	for _, kind := range []string{"gitdir", "commondir", "alternates", "include", "excludes", "attributes"} {
 		t.Run(kind, func(t *testing.T) {
 			root := tempDir(t)
@@ -137,94 +132,7 @@ func assertRootCode(t *testing.T, err error, code string) {
 	}
 }
 
-func TestImportPermissionTopDefaultsToVolumeRoot(t *testing.T) {
-	volume := volumeRoot(tempDir(t))
-	parts := []string{"granted", "child"}
-	if depth := importPermissionTopDepth(volume, parts, 1); depth != 0 {
-		t.Fatalf("permission walk starts at depth %d, want volume root", depth)
-	}
-}
-
-func TestCanonicalImportRootUnderUserProfile(t *testing.T) {
-	profileDir, err := os.UserHomeDir()
-	if runtime.GOOS == "windows" {
-		profileDir, err = os.UserCacheDir()
-	}
-	if err != nil {
-		t.Skipf("no user profile directory: %v", err)
-	}
-	root, err := os.MkdirTemp(profileDir, "ada-import-root-")
-	if errors.Is(err, os.ErrPermission) {
-		t.Skipf("cannot create a private folder under the user profile: %v", err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Remove(root); err != nil {
-			t.Error(err)
-		}
-	})
-	if err := artifact.PrivateDirectory(root); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := CanonicalImportRoot(root); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// trustImportRoots skips owner, DACL and mode checks for chooser directories.
-func trustImportRoots(t *testing.T) {
-	t.Helper()
-	original := *ImportPermissionCheck
-	*ImportPermissionCheck = func(*os.File, bool, bool) error { return nil }
-	t.Cleanup(func() { *ImportPermissionCheck = original })
-}
-
-func permissionTestTop(t *testing.T) string {
-	t.Helper()
-	top := tempDir(t)
-	if err := artifact.PrivateDirectory(top); err != nil {
-		t.Fatal(err)
-	}
-	original := importPermissionTop
-	importPermissionTop = func(string) string { return top }
-	t.Cleanup(func() { importPermissionTop = original })
-	return top
-}
-
-func permissionTestChild(t *testing.T, parent, name string) string {
-	t.Helper()
-	dir := filepath.Join(parent, name)
-	if err := os.Mkdir(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	return dir
-}
-
-func testChooserChecksAlternateBoundaries(t *testing.T, makeWritable func(string)) {
-	t.Helper()
-	root := permissionTestChild(t, permissionTestTop(t), "root")
-	git(t, root, "init", "-q", "-b", "main")
-	git(t, root, "commit", "-q", "--allow-empty", "-m", "start")
-	objects := filepath.Join(root, ".git", "objects")
-	alternate := filepath.Join(root, "alternate")
-	if err := os.Mkdir(alternate, 0700); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(objects, "info", "alternates")
-	write(t, file, "../../alternate\n")
-	for _, path := range []string{objects, alternate, file} {
-		makeWritable(path)
-	}
-	got, err := newInspector(t).InspectInRoot(t.Context(), root, root)
-	if err != nil || len(got.Blockers) != 0 {
-		t.Fatalf("alternate within root: %v %v", got.Blockers, err)
-	}
-}
-
 func TestChooserRefusesAmbiguousCorePaths(t *testing.T) {
-	trustImportRoots(t)
 	paths := []string{"relative"}
 	if runtime.GOOS == "windows" {
 		paths = append(paths, "C:drive-relative", `\drive-rooted`)
@@ -245,7 +153,6 @@ func TestChooserRefusesAmbiguousCorePaths(t *testing.T) {
 }
 
 func TestChooserAlternateChecksComponentsBeforeParent(t *testing.T) {
-	trustImportRoots(t)
 	root, outside := tempDir(t), tempDir(t)
 	git(t, root, "init", "-q")
 	for _, dir := range []string{filepath.Join(root, "target"), filepath.Join(outside, "child"), filepath.Join(outside, "target")} {

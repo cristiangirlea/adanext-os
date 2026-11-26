@@ -98,7 +98,7 @@ func OpenSourceDirectory(path string) (*os.File, error) {
 	return openImportDirectory(path, "", false, false)
 }
 
-func openImportDirectory(root, rel string, list, checkPermissions bool) (*os.File, error) {
+func openImportDirectory(root, rel string, list, requireLocalVolume bool) (*os.File, error) {
 	if IsRemotePath(root) || IsRemotePath(rel) {
 		return nil, rootError(BlockRemotePath)
 	}
@@ -106,14 +106,14 @@ func openImportDirectory(root, rel string, list, checkPermissions bool) (*os.Fil
 		return nil, rootError(PathInvalid)
 	}
 	volume := volumeRoot(root)
-	if checkPermissions && !localImportVolume(volume) {
+	if requireLocalVolume && !localImportVolume(volume) {
 		return nil, rootError(BlockRemotePath)
 	}
 	path := root
 	if rel != "" {
 		path = filepath.Join(root, filepath.FromSlash(rel))
 	}
-	dir, err := walkImportDirectory(volume, importPathParts(path), len(importPathParts(root)), list, checkPermissions, nil)
+	dir, err := walkImportDirectory(volume, importPathParts(path), 0, list, nil)
 	if errors.Is(err, errLink) {
 		return nil, rootError(BlockEscapingLink)
 	}
@@ -134,27 +134,9 @@ func importPathParts(path string) []string {
 	return strings.Split(tail, string(filepath.Separator))
 }
 
-// importPermissionCheck checks ownership and write access on an open directory.
-// Its flags identify an ancestor of the grant and the top of the permission walk.
-var importPermissionCheck = checkImportPermissions
-
-var importPermissionTop = volumeRoot
-
-// The permission walk can start below the volume in tests. The handle walk
-// still starts at the volume so every component is checked for links.
-func importPermissionTopDepth(volume string, parts []string, rootDepth int) int {
-	root := filepath.Join(volume, filepath.Join(parts[:rootDepth]...))
-	top := importPermissionTop(root)
-	rel, err := filepath.Rel(top, root)
-	if err != nil || !filepath.IsLocal(rel) {
-		return 0
-	}
-	return len(importPathParts(top))
-}
-
 // openBoundImportDirectory checks ancestry on the same handle walk that opens
 // the target. A spelling accepted by filepath.Rel may identify another folder.
-func openBoundImportDirectory(root, path string, checkWalkPermissions bool) (*os.File, error) {
+func openBoundImportDirectory(root, path string) (*os.File, error) {
 	if IsRemotePath(path) || (filepath.IsAbs(path) && !localImportVolume(volumeRoot(path))) {
 		return nil, rootError(BlockRemotePath)
 	}
@@ -170,7 +152,7 @@ func openBoundImportDirectory(root, path string, checkWalkPermissions bool) (*os
 	if len(parts) < depth || !validChooserPath(strings.Join(parts[depth:], "/")) {
 		return nil, errLink
 	}
-	return walkImportDirectory(volumeRoot(path), parts, depth, false, checkWalkPermissions, anchor)
+	return walkImportDirectory(volumeRoot(path), parts, depth, false, anchor)
 }
 
 // OpenBoundSourceDirectory opens a stored project's directory within its root.
@@ -178,7 +160,7 @@ func OpenBoundSourceDirectory(path, root string) (*os.File, error) {
 	if root == "" {
 		return OpenSourceDirectory(path)
 	}
-	dir, err := openBoundImportDirectory(root, path, true)
+	dir, err := openBoundImportDirectory(root, path)
 	if err == nil {
 		return dir, nil
 	}
@@ -189,12 +171,6 @@ func OpenBoundSourceDirectory(path, root string) (*os.File, error) {
 		return nil, rootError(BlockEscapingLink)
 	}
 	return nil, rootError(PathInvalid)
-}
-
-const BlockRootWritable = "root_writable_by_others"
-
-func writableImportRoot() error {
-	return &PathError{Code: BlockRootWritable, Reason: "remove other accounts' write access to the folder"}
 }
 
 // SameDirectory compares the identities recorded from two open handles.

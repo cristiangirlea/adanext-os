@@ -144,7 +144,7 @@ func (h *handler) inspectGrantedDirectory(w http.ResponseWriter, r *http.Request
 		writeJSON(w, 503, errorBody{"git_unavailable", "git is unavailable on the coordinator"})
 		return result, false
 	}
-	// Swapping a directory during git's reads requires write access below the root, which the chooser refuses to other accounts.
+	// A process that can write below the root can still swap a folder between the check and git's read. This is accepted for roots granted to invited users.
 	result, err := h.exec.Inspector.InspectInRoot(r.Context(), dir.Name(), root)
 	if err != nil {
 		writeInternalError(w, err)

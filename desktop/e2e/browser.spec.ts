@@ -2,7 +2,7 @@ import { chromium, expect, type Browser, type BrowserContext, type Page } from "
 import { EventEmitter } from "node:events";
 import os from "node:os";
 import { spawn } from "node:child_process";
-import { mkdtemp, realpath } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { call } from "../src/adad";
@@ -39,8 +39,6 @@ async function expectProjects(page: Page, names: string[]): Promise<void> {
 fixtureTest("two accounts enroll and sign in from their own browsers and each sees only its own projects", async ({ fixture: f }) => {
   fixtureTest.setTimeout(180_000);
   await exec(executable("testseed"), ["users", f.state]);
-  // adad makes artifacts owner-only and the fixture puts the granted folder inside it.
-  f.env.ADANEXT_TEST_IMPORT_PERMISSION_TOP = path.join(await realpath(f.state), "artifacts");
   await f.serveBrowser(ui);
 
   // The listener and its test certificate, set up through the owner's channel.

@@ -16,7 +16,6 @@ import (
 )
 
 func TestChooserLimitsEachAccountToItsGrantedDirectories(t *testing.T) {
-	trustImportRoots(t)
 	git, err := source.Resolve(context.Background(), canonicalTemp(t))
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +106,6 @@ func TestChooserLimitsEachAccountToItsGrantedDirectories(t *testing.T) {
 }
 
 func TestChooserKeepsGitSetupFailuresOnTheHost(t *testing.T) {
-	trustImportRoots(t)
 	host := canonicalTemp(t)
 	f := newWebFixture(t, testUI, func(e *Execution) { e.Inspector, e.Capturer, e.GitUnavailable = nil, nil, host })
 	base := grantChooserRoot(t, f, host)
@@ -137,7 +135,6 @@ func TestChooserKeepsGitSetupFailuresOnTheHost(t *testing.T) {
 }
 
 func TestChooserOnlyPublishesRelativeProviderPaths(t *testing.T) {
-	trustImportRoots(t)
 	root := canonicalTemp(t)
 	inspector := &fakeInspector{result: source.Inspection{Identity: source.Identity{Path: root}, Findings: []source.Finding{{Code: source.FindingProviderConfiguration, Count: 3, Paths: []string{".mcp.json", filepath.ToSlash(filepath.Join(root, ".mcp.json")), "../.mcp.json"}}}}}
 	f := newNetFixture(t, func(e *Execution) { e.Inspector = inspector })
@@ -178,7 +175,6 @@ func seedChooserProject(t *testing.T, f *netFixture, path string) {
 }
 
 func TestBrowseDoesNotReplyAfterGrantRevocationOrRootRemoval(t *testing.T) {
-	trustImportRoots(t)
 	for _, suffix := range []string{"/grants/local", ""} {
 		t.Run(suffix, func(t *testing.T) {
 			root := canonicalTemp(t)
@@ -215,7 +211,6 @@ func (in swappingChooserInspector) Inspect(_ context.Context, path string) (sour
 }
 
 func TestChooserReadsRefuseReplacedDirectory(t *testing.T) {
-	trustImportRoots(t)
 	for _, route := range []string{"inspect", "untracked"} {
 		t.Run(route, func(t *testing.T) {
 			root := canonicalTemp(t)
@@ -251,7 +246,6 @@ func (f swappingChooserInspector) InspectInRoot(ctx context.Context, path, root 
 }
 
 func TestChooserProjectKeepsRootBoundary(t *testing.T) {
-	trustImportRoots(t)
 	root := newRepo(t)
 	git, err := source.Resolve(t.Context(), root)
 	if err != nil {
