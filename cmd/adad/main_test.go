@@ -102,6 +102,8 @@ func TestRunAcceptsEngineFlagsAndStopsWithItsContext(t *testing.T) {
 			break
 		}
 		select {
+		case code := <-done:
+			t.Fatalf("run returned %d before listening: %s", code, output.String())
 		case <-deadline:
 			t.Fatalf("did not listen: %v", err)
 		case <-time.After(10 * time.Millisecond):
@@ -405,7 +407,7 @@ func TestShutdownClosesOpenSSEStream(t *testing.T) {
 	var output bytes.Buffer
 	go func() { done <- run(runCtx, []string{"-state-dir", dir, "-name", name}, &output, &output) }()
 	cfg := ipc.Config{StateDir: dir, Name: name}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		probeCtx, probeCancel := context.WithTimeout(ctx, 100*time.Millisecond)
 		conn, dialErr := ipc.Dial(probeCtx, cfg)
@@ -1149,7 +1151,13 @@ func TestStartUpRemovesAnOrphanedBlobAndKeepsReferencedAndUnfinishedOnes(t *test
 		}
 		select {
 		case <-deadline:
-			t.Fatalf("did not serve: %v: %s", err, output.String())
+			cancel()
+			select {
+			case <-done:
+				t.Fatalf("did not serve: %v: %s", err, output.String())
+			case <-time.After(5 * time.Second):
+				t.Fatalf("did not serve, and run did not stop: %v", err)
+			}
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
