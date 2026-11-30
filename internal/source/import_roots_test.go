@@ -152,6 +152,20 @@ func TestChooserRefusesAmbiguousCorePaths(t *testing.T) {
 	}
 }
 
+func TestChooserAcceptsAnAlternateWithinTheRoot(t *testing.T) {
+	root := tempDir(t)
+	git(t, root, "init", "-q")
+	git(t, root, "commit", "-q", "--allow-empty", "-m", "start")
+	if err := os.Mkdir(filepath.Join(root, "alternate"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, ".git", "objects", "info", "alternates"), "../../alternate\n")
+	got, err := newInspector(t).InspectInRoot(t.Context(), root, root)
+	if err != nil || len(got.Blockers) != 0 {
+		t.Fatalf("alternate within root: %v %v", got.Blockers, err)
+	}
+}
+
 func TestChooserAlternateChecksComponentsBeforeParent(t *testing.T) {
 	root, outside := tempDir(t), tempDir(t)
 	git(t, root, "init", "-q")
