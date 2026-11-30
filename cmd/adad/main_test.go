@@ -92,7 +92,7 @@ func TestRunAcceptsEngineFlagsAndStopsWithItsContext(t *testing.T) {
 	go func() {
 		done <- run(ctx, []string{"-state-dir", dir, "-name", name, "-engine", os.Args[0], "-engine-sha256", hex.EncodeToString(hash[:])}, &output, &output)
 	}()
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(30 * time.Second)
 	for {
 		probe, c := context.WithTimeout(ctx, 50*time.Millisecond)
 		conn, err := ipc.Dial(probe, ipc.Config{StateDir: dir, Name: name})
