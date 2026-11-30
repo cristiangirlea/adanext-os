@@ -1,0 +1,100 @@
+# Changelog
+
+What changed in AdaNext OS, newest first. Each pull request that changes what Ada does adds its
+line under Unreleased (see `AGENTS.md`). There are no releases yet. The plan and the reasons behind
+each change are in `docs/plan.md` and the decisions log of `docs/implementation-status.md`.
+
+## Unreleased
+
+### M4b Web access
+
+- Import roots: the owner grants folders on the coordinator to named accounts. A granted account
+  browses, inspects and imports a repository below one from the browser, and never sends or
+  sees a host path. A git-URL import is refused everywhere. A snapshot over the network can take
+  untracked files (#168).
+- Serve the shared UI's files with fixed content types, whatever the machine's file associations
+  (#170).
+- Permission decisions: each project has a default mode (`readonly` until the owner raises it).
+  A start above it waits for its starter's Allow, and only the launch claim starts an attempt.
+  Membership is managed from the desktop. The stop shows other users' work and asks before
+  anything stops. The owner account can create, start and decide tasks from the browser (#165).
+- The browser UI: sign-in with a passkey or a password, enrollment with a code, the account's
+  sessions and credentials, and "Leave". Both shells list projects, including those with no task
+  yet. A session that ends or changes reloads the page (#162).
+- The TLS listener, from files. It is off by default and set from the desktop, with a checked
+  certificate and key, never plain HTTP. Every request needs the configured host. A change needs
+  the exact origin and a JSON body. Each route the network does not serve is refused, with its
+  reason (#159).
+- Accounts, credentials and sessions: passkeys, an optional Argon2id password, enrollment codes,
+  throttled sign-in, and session revocation that closes open streams (#155).
+- The execution boundary: the owner chose a separate OS account per user, and the first probes
+  are recorded (#157). M4b is planned in nine slices (#153).
+
+### M4 The workflow
+
+- Scan the agent's changes for secrets, and answer each finding at accept (#132).
+- An experience card from the pinned engine's stats (#129).
+- An opt-in live demonstration of the whole workflow through the app (#125, #126).
+- The workspace UI: navigation, readable activity, changes, checks, files, the import flow and
+  review (#123).
+- A task's own changes and files. Findings and accept are bound to what was reviewed. Refine runs
+  as a fresh attempt on the task's branch (#122).
+- The UI foundation: light and workshop themes set before the first paint, a contrast check, a
+  motion switch, the Ctrl+P palette and a resizable layout (#121).
+- A task's declared checks run in fresh worktrees at Ada's commit of the agent's result, against
+  a baseline (#115).
+- The real engine: the pinned `hrn` built reproducibly and checked by an embedded hash. Starts are
+  checked against an honest capability matrix, and provider configuration is reported (#113,
+  #116).
+
+### M3 Reading a repository
+
+- Drift against the newest snapshot. A launch rechecks the snapshot and the worktree's manifest
+  (#100).
+- Each task runs in its own worktree of Ada's clone, with its snapshot committed (#97).
+- Import a repository and snapshot its staged, unstaged and chosen untracked work, without
+  touching the user's checkout (#85).
+- Inspect a repository through a mirror git directory, so nothing the repository configures runs
+  (#81).
+
+### M2 The coordinator
+
+- The window can close: the desktop finds or starts `adad`, and "Quit Ada and stop work" stops
+  work (#76).
+- The queue: attempts launch one at a time across users. A fourth queued start is refused, a
+  queued task can be cancelled, and the owner can stop everything with a reason (#70).
+- The React UI behind `AdaClient`, the Electron shell with its preload bridge, and the event
+  stream client (#68).
+- Artifacts are referenced by the store, and readable through the attempt that stored them (#66,
+  #150).
+- The local executor: the pinned engine per attempt, ordered events, cancel, and recovery after
+  a crash (#40).
+- Content-addressed artifacts, written before anything references them (#35).
+- The `/v1` API over a per-user pipe or socket, with server-sent events and bounded streams (#31,
+  #47).
+- A per-user named pipe or owner-only socket, and a single coordinator per user (#28).
+- Durable state in SQLite, with users, membership and actors (#18).
+
+### Fixes and hardening
+
+- `adad`'s child processes start without a console window on Windows (#146).
+- A check worktree is removed through open directories, so a link swapped in meanwhile is not
+  followed. A refused removal is recorded in the attempt's activity (#134, #142, #144).
+- The Windows process broker gets its own time limit (#137, #139). The desktop waits for `adad`'s
+  launcher before counting its start-up wait (#87, #149).
+- The executor: the process tree is killed completely, timing bounds hold on a loaded machine,
+  and cancels race correctly with a launch (#59, #88, #94, #103, #105, #106, #107, #111).
+- Window, IPC and API follow-ups: handles, accept retries, starts during a stop, and detach edge
+  cases (#96, #101).
+- Backups are atomic and never replace an existing file. Sweeps touch only their own staging, and
+  unreferenced artifacts are removed (#43, #52, #82).
+- Artifacts: content-checked reuse and repair, no symlinks, private directories, and a sweep of
+  stale files (#49, #51).
+- IPC: the Windows pipe library is pinned so closing the listener cannot hang, and the reviews'
+  hardening is applied (#38, #45, #55). The API follow-ups are applied (#56).
+- The database and its backups are private to the user on Unix (#24).
+
+### Project
+
+- Bootstrapped as a public MIT repository with `AGENTS.md`, and CI on GitHub's runners (#1, #12,
+  #13, #14).
