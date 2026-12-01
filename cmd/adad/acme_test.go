@@ -944,7 +944,10 @@ func TestAHangingProviderWithoutAShutdownPutsTheCleanupOnItsBackoff(t *testing.T
 func TestAnIssuanceThatTimesOutStillDeletesItsChallengeRecord(t *testing.T) {
 	f := newACMEFixture(t)
 	f.installToken(t)
-	f.i.issueTimeout = 300 * time.Millisecond
+	// Long enough for the order and the record's creation even when the provider answers slowly, as on
+	// a busy runner, so the deadline falls in the lookup.
+	f.i.issueTimeout = 3 * time.Second
+	f.dns.set(func(d *fakeDNS) { d.delay = 400 * time.Millisecond })
 	f.i.lookupTXT = func(ctx context.Context, string string) ([]string, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -1039,7 +1042,10 @@ func TestANameChangedLateInAnIssuanceRecordsNothingAndTheLoopOrdersForTheNewName
 func TestClosingTheListenerCutsShortTheCleanupOfATimedOutIssuance(t *testing.T) {
 	f := newACMEFixture(t)
 	f.installToken(t)
-	f.i.issueTimeout = 300 * time.Millisecond
+	// Long enough for the order and the record's creation even when the provider answers slowly, as on
+	// a busy runner, so the deadline falls in the lookup.
+	f.i.issueTimeout = 3 * time.Second
+	f.dns.set(func(d *fakeDNS) { d.delay = 400 * time.Millisecond })
 	// The record is created; then public DNS never answers and the provider stops answering too.
 	f.i.lookupTXT = func(ctx context.Context, string string) ([]string, error) {
 		f.dns.set(func(d *fakeDNS) { d.hang = true })

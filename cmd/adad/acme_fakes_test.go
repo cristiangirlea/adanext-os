@@ -321,6 +321,8 @@ type fakeDNS struct {
 	plain404   bool // a delete is answered 404 without the provider's record-missing code
 	hanging    int  // the calls waiting now
 	redirected int  // the calls that reached the redirect's target
+
+	delay time.Duration // every answered call takes this long, as on a busy runner
 }
 
 func newFakeDNS(t *testing.T, host string) *fakeDNS {
@@ -391,6 +393,11 @@ func (f *fakeDNS) ok(w http.ResponseWriter, result any) {
 
 func (f *fakeDNS) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
+	if d := f.delay; d > 0 && !f.hang {
+		f.mu.Unlock()
+		time.Sleep(d)
+		f.mu.Lock()
+	}
 	if f.hang {
 		f.hanging++
 		f.mu.Unlock()
