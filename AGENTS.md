@@ -30,6 +30,7 @@ taking a slice, and don't reopen a recorded decision.
 | `scripts/gen-settings.py` | Writes `.claude/settings.json`, giving every Bash rule its PowerShell twin. Edit the lists there, not the JSON. |
 | `scripts/build-engine.sh` | Builds `hrn` from a clean Harness checkout at the pinned revision into `.engine/`. |
 | `docs/` | Plan, status and backlog. |
+| `CHANGELOG.md` | What changed, by milestone, each line with its pull request. |
 
 Planned, not yet present: `cmd/ada-guest` (M5).
 
@@ -95,3 +96,5 @@ one here. Keep `GOFLAGS=-p=4`, and cap Vitest and Playwright workers when they a
   comments or docs. Use the configured git identity; check `git config user.email` first.
 - Tests first, seen failing. Files are LF (`.gitattributes`). Secrets are never read, printed or
   committed. Small diffs; don't restyle what you didn't change.
+- A pull request that changes what Ada does, or records a decision, adds a line with its number under
+  Unreleased in `CHANGELOG.md`: its milestone's group, or Fixes and hardening for a fix to earlier work.
