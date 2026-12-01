@@ -1,0 +1,49 @@
+{
+  "backend": "claude",
+  "platform": "win32",
+  "started": "2026-12-01T16:12:40.632Z",
+  "screenshots": [
+    "01-workspace.png",
+    "02-inspection.png",
+    "03-task.png",
+    "04-running.png",
+    "05-review.png",
+    "06-checks.png",
+    "07-changes.png",
+    "08-accepted.png"
+  ],
+  "preflight": {
+    "outcome": "passed",
+    "version": "2.1.329",
+    "status": {
+      "apiProvider": "firstParty",
+      "authMethod": "claude.ai",
+      "loggedIn": true,
+      "subscriptionType": "max"
+    },
+    "settings": "no apiKeyHelper, no key in env, managed settings included",
+    "user_configuration_entries": 11
+  },
+  "cli_version": "2.1.329",
+  "sign_in": "claude.ai plan (max)",
+  "task": "f365e3761cd9cb34585806c41a577d8f",
+  "duration_seconds": 12,
+  "task_state": "accepted",
+  "attempt_state": "ended_ok",
+  "events": 12,
+  "run_id": "20261201-181244-6cd81e",
+  "checks": [
+    {
+      "name": "tests",
+      "state": "passed",
+      "exit_code": 0,
+      "baseline": "failed"
+    }
+  ],
+  "changed_files": [
+    "sum.js"
+  ],
+  "accepted_commit": "60ce8eae813b4f5a9e7754ce9a08eabaa114adfa",
+  "finished": "2026-12-01T16:12:56.121Z",
+  "passed": true
+}

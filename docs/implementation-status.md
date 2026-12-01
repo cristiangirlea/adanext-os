@@ -10,7 +10,7 @@ are in `docs/backlog.md`.
 | M1 Execution protocol | implemented | Harness issue #49 (closed): #50 to #53, `main` at `8dd2659` | Windows CI leg on Harness `main`, then verified |
 | M2 Durable coordinator | implemented | M2.1 to M2.4c merged, the last as #76 (`4ef4e5c`, 2026-10-16); follow-ups #82, #88, #94, #96, #101, #103, #107 and #111 (the last 2026-10-25); M2.1 verified | The open follow-up issues from the M2 reviews |
 | M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | Open: #83 (a repository in OneDrive with online-only metadata) |
-| M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's demonstrations on Windows and Ubuntu (#124, open; owner action 13). The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
+| M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's Ubuntu demonstration (#124, open; owner action 13); Windows recorded 2026-12-01. The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
 | M4c Editor integration | not started | `docs/backlog.md` (#93); #91 and #92 open | After M4 (decisions log, 2026-10-18) |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
@@ -567,11 +567,34 @@ case); the script and the spec refuse it otherwise, before anything is built or 
 
 Evidence, left for the supervisor:
 
-- Windows: revision, command, preflight (masked), CLI version, run id, duration, check, changed
-  files, accepted commit, screenshots: not yet run.
+- Windows, 2026-12-01: passed, from `cd62f26` (on `main` `0e4af1e`), on the owner's PC with the
+  pinned engine built by `scripts/build-engine.sh` (SHA-256 `ef5cf78d…`, the pin's
+  `windows/amd64`):
+
+  ```bash
+  ADANEXT_LIVE=1 ADANEXT_LIVE_BACKEND=claude ADANEXT_ENGINE=.engine/hrn.exe     ADANEXT_LIVE_SCRATCH=E:/ada-live bash scripts/live-demo.sh
+  ```
+
+  Preflight passed: claude 2.1.329, signed in through a claude.ai plan (no API key), no
+  `apiKeyHelper` and no key in `env`, managed settings included. hrn run `20261201-181244-6cd81e`,
+  12 seconds, attempt `ended_ok`; the check `tests` failed on the baseline and passed on the
+  agent's change; one file changed (`sum.js`); accepted commit `60ce8eae`; Playwright `1 passed`.
+  The eight screenshots and `results.json` are in `docs/evidence/m4.5-windows/`, each screenshot
+  also looked at by hand: no e-mail address, name, home path or account detail (the checks screen
+  names environment variables, never their values).
+  Two earlier runs that day failed and led to `cd62f26`. In the first, the agent tried to commit
+  with its CLI's default co-author trailer; auto mode refused the command, but the trailer's
+  provider no-reply address was in the run's activity, and the screenshot guard refused the
+  review screen. The guard now passes the providers' no-reply addresses and the reserved
+  `.invalid`, `.example` and `.test` domains, and still counts every other address. In the second,
+  the agent fixed the file on its third turn, then spent the 5-turn limit on test and commit
+  commands that auto mode refuses, and the attempt failed at the turn limit. The demonstration's
+  objective now tells the agent to edit only, since Ada runs the check and commits the change; the
+  limit stays 5.
 - Ubuntu (owner action 13): not yet run.
-- Playwright flow on the pull request's ubuntu-latest job and the windows-latest job of the push
-  to `main`: not yet run.
+- Playwright flow: green on the pull request's ubuntu-latest job (run 46677783859, 2026-12-01,
+  `8dc93fd`, 13 passed under xvfb) and on the windows-latest job of the push to `main` (run
+  46677654040, `83ebe92`, 13 passed).
 
 
 ## Decisions log
