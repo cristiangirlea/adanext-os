@@ -138,13 +138,14 @@ func TestHelperCheck(t *testing.T) {
 		}
 		os.Exit(3)
 	case "reparent_then_setsid":
-		marker := args[1]
+		// Each run (baseline and attempt) records its own daemon.
+		marker := fmt.Sprintf("%s.%d.%d", args[1], os.Getpid(), time.Now().UnixNano())
 		step := exec.Command(os.Args[0], "-test.run=^TestHelperCheck$", "--", "reparent_step", marker)
 		if err := step.Run(); err != nil {
 			os.Exit(2)
 		}
 		for deadline := time.Now().Add(markerBound); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-			if data, _ := os.ReadFile(marker); strings.HasPrefix(string(data), "child:") {
+			if data, _ := os.ReadFile(marker); childLineComplete(strings.TrimSpace(string(data))) {
 				os.Exit(0)
 			}
 		}
@@ -164,8 +165,19 @@ func TestHelperCheck(t *testing.T) {
 		if err := setsidSelf(); err != nil {
 			os.Exit(4)
 		}
-		id, _ := processIdentity(os.Getpid())
-		_ = os.WriteFile(args[1], []byte(fmt.Sprintf("child:%d:%s\n", os.Getpid(), id)), 0o600)
+		id, err := processIdentity(os.Getpid())
+		if err != nil {
+			os.Exit(5)
+		}
+		// Renamed into place, so a reader never sees a part of the line.
+		tmp, err := os.CreateTemp(filepath.Dir(args[1]), "partial-*")
+		if err != nil {
+			os.Exit(6)
+		}
+		_, werr := fmt.Fprintf(tmp, "child:%d:%s\n", os.Getpid(), id)
+		if werr != nil || tmp.Close() != nil || os.Rename(tmp.Name(), args[1]) != nil {
+			os.Exit(6)
+		}
 		for {
 			time.Sleep(time.Hour)
 		}
@@ -836,6 +848,29 @@ func TestAnInspectionGitErrorIsNotRunAndNeverKeptAsABaseline(t *testing.T) {
 	}
 }
 
+// childLineComplete reports whether line is a whole child:<pid>:<identity> record.
+func childLineComplete(line string) bool {
+	var pid int
+	var id string
+	_, err := fmt.Sscanf(line, "child:%d:%s", &pid, &id)
+	return err == nil && pid > 0 && id != ""
+}
+
+func TestChildLineCompleteRefusesAPartialRecord(t *testing.T) {
+	for line, want := range map[string]bool{
+		"child:42:12345": true,
+		"child:42:":      false,
+		"child:42":       false,
+		"child:":         false,
+		"":               false,
+		"child:0:1":      false,
+	} {
+		if got := childLineComplete(line); got != want {
+			t.Errorf("childLineComplete(%q) = %v, want %v", line, got, want)
+		}
+	}
+}
+
 func TestACheckDaemonThatLeavesItsSessionAfterReparentingIsKilled(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("sessions and reparenting as on Linux")
@@ -843,7 +878,12 @@ func TestACheckDaemonThatLeavesItsSessionAfterReparentingIsKilled(t *testing.T) 
 	e, s, _, _, _ := workspaceExecutor(t, "happy")
 	e.cfg.CancelGrace = naturalExitGrace
 	marker := filepath.Join(t.TempDir(), "daemon-marker")
-	cleanupGrandchild(t, marker)
+	t.Cleanup(func() {
+		records, _ := filepath.Glob(marker + ".*")
+		for _, record := range records {
+			killRecorded(t, record)
+		}
+	})
 	setTaskChecksForTest(t, s, []store.CheckDefinition{
 		{Name: "daemon", Argv: checkHelperArgv("reparent_then_setsid", marker)},
 	})
@@ -852,13 +892,21 @@ func TestACheckDaemonThatLeavesItsSessionAfterReparentingIsKilled(t *testing.T) 
 	if results := task.Attempt.CheckResults(); len(results) != 1 || results[0].State != store.CheckPassed {
 		t.Fatalf("results = %+v", results)
 	}
-	var pid int
-	var id string
-	if _, err := fmt.Sscanf(markerLines(t, marker)[0], "child:%d:%s", &pid, &id); err != nil {
-		t.Fatal(err)
+	// The baseline and the attempt each ran the check, each with its own daemon.
+	records, err := filepath.Glob(marker + ".*")
+	if err != nil || len(records) != 2 {
+		t.Fatalf("daemon records = %v, %v", records, err)
 	}
-	if err := waitProcessGone(pid, id, 0); err != nil {
-		t.Fatalf("the daemon outlived its check: %v", err)
+	for _, record := range records {
+		line := markerLines(t, record)[0]
+		var pid int
+		var id string
+		if _, err := fmt.Sscanf(line, "child:%d:%s", &pid, &id); err != nil || !childLineComplete(line) {
+			t.Fatalf("record %s = %q: %v", filepath.Base(record), line, err)
+		}
+		if err := waitProcessGone(pid, id, 0); err != nil {
+			t.Fatalf("the daemon outlived its check: %v", err)
+		}
 	}
 }
 
