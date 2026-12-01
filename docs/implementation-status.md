@@ -2369,6 +2369,42 @@ Evidence, left for the supervisor:
   meant to give. Whether other users' tasks run in such accounts or in Linux containers is to be
   settled before M4b.6.
 
+- **2026-12-01, M4b.8's issuance details (#178).** These are the details #8 and the backlog entry
+  left open.
+  - **The token arrives as a file,** like the certificate.
+    - The desktop's main process opens the dialog. The path goes to `PUT /v1/listener/dns-token`
+      and never reaches the renderer.
+    - `adad` copies the trimmed token, 20 to 200 characters of `[A-Za-z0-9_-]`, owner-only to
+      `config/acme/cloudflare.token`.
+    - The owner also types the zone id, 32 hex characters. A token scoped to the zone's DNS cannot
+      look the zone up, and the client makes no call other than the challenge record's list,
+      create and delete.
+  - **ACME** uses `golang.org/x/crypto/acme`, already a dependency.
+    - The account key and each certificate's key are ECDSA P-256.
+    - The account key lives in `config/acme/account.key`, owner-only.
+    - The issued pair is installed through M4b.3's pair store and pointer files.
+  - **Propagation.** After the create call, `adad` waits, at most 2 minutes, until a lookup of the
+    challenge name through `1.1.1.1` returns the TXT value. Only then is the challenge accepted.
+  - **State.** The challenge intents are a store table (migration 0017). The renewal state lives
+    in `config/acme/state.json`: last success, last failure, backoff and next try. A restart keeps
+    the backoff and the failure's notice.
+  - **Notices** have a kind, a time, the failed step, the next retry and a message:
+    - `renewal_failed`, from the failure until the next success;
+    - `expiry_warning`, from 14 days before expiry;
+    - `cleanup_pending`, while an intent stays open;
+    - `foreign_record`, a TXT value no intent holds;
+    - `token_refused`, a token file others can read.
+
+    They reach the desktop through `GET /v1/listener`, and the owner's web session through
+    `GET /v1/account`.
+  - **Background reads.** A request with `Ada-Poll: 1` is served without touching the session's
+    last use, so an open page reading every minute still lets the session end after 8 idle hours.
+    The header can only withhold that refresh.
+
+  Reason: keeping the token out of the renderer follows the certificate install of M4b.3. The zone
+  id avoids widening the token or the client's calls. A durable backoff keeps a restart from
+  turning a failing renewal into a burst of orders against Let's Encrypt's limits.
+
 ## Owner actions pending
 
 1. ~~Create the repository~~ (done by the owner, 2026-10-11).
