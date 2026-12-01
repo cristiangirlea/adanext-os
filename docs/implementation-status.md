@@ -2400,6 +2400,16 @@ Evidence, left for the supervisor:
   - **Background reads.** A request with `Ada-Poll: 1` is served without touching the session's
     last use, so an open page reading every minute still lets the session end after 8 idle hours.
     The header can only withhold that refresh.
+  - **Waits.** No wait in the issuer is longer than an hour. A long timer stops counting while a
+    host sleeps, so the loop reads the clock again at least hourly.
+  - **A renamed host.** An intent for a host name that is no longer configured stays open with no
+    call made. The client touches only the current host's challenge record, so its
+    `cleanup_pending` notice names the record for the owner to delete at the DNS provider. It
+    closes by itself if that name comes back.
+  - **Short certificates.** #8's rule, read exactly: a lifetime of 60 days or more renews 30 days
+    before expiry, so a 90-day certificate renews at day 60. A shorter one renews at the earlier of
+    that and half its lifetime. When 30 days before expiry falls before the start, it renews at
+    half the lifetime, so a 6-day certificate renews at day 3.
 
   Reason: keeping the token out of the renderer follows the certificate install of M4b.3. The zone
   id avoids widening the token or the client's calls. A durable backoff keeps a restart from
