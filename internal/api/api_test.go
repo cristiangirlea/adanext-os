@@ -29,11 +29,11 @@ type fixture struct {
 	server *http.Server
 }
 
-// removeMember takes user out of project the way the owner channel's DELETE does: the guarded
-// removal in one idempotent transaction, acting as the removed user so the decisions it denies
-// have an existing author.
+// removeMember takes user out of project through the guarded removal in one idempotent
+// transaction, acting as the removed user (not the owner) so the decisions it denies have an
+// existing author. The key names both, so no two removals replay each other.
 func removeMember(ctx context.Context, s *store.Store, project, user string) error {
-	key := "remove-member-" + project
+	key := "remove-member-" + project + "-" + user
 	_, err := s.Do(ctx, user, key, key, nil, func(tx *store.Tx) ([]byte, error) {
 		_, err := tx.RemoveMembership(ctx, project, user, key, time.Now())
 		return nil, err
