@@ -38,8 +38,9 @@ $root=(Get-Location).Path; $h="$root\.hrn\sandbox"; New-Item -ItemType Directory
   #13, 2026-10-13.
 - [x] **M0.4 Public repository.** A MIT `LICENSE` and AGENTS.md saying the repository is public
   (#12, 2026-10-13); the workflow on GitHub's runners (#14). The owner flipped the visibility on
-  2026-10-13; branch protection and the call on which machine details and local paths stay in
-  `docs/plan.md` and the status file are owner actions 6 and 8.
+  2026-10-13; branch protection was set on 2026-10-14 (owner action 6, done), and the call on
+  which machine details and local paths stay in `docs/plan.md` and the status file is owner
+  action 8.
 
 ## M1 Execution protocol (Harness repository)
 
