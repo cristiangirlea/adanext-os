@@ -123,7 +123,8 @@ export function CommandPalette({ client, actions, onSelectTask }: Props) {
     }
     close();
     if (item.kind === "task") {
-      const task = tasks?.find((t) => t.id === item.id) ?? chosenTasks.current.get(item.id);
+      // The remembered record only until the fresh read answers: a read that lacks the task wins.
+      const task = tasks ? tasks.find((t) => t.id === item.id) : chosenTasks.current.get(item.id);
       if (task) {
         chosenTasks.current.set(task.id, task);
         onSelectTask(task);
