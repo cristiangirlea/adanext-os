@@ -128,19 +128,51 @@ describe("CommandPalette", () => {
   });
 
   it("chooses a task with Enter, closes, and lists it under Recent next time", async () => {
-    const { onSelectTask } = setup();
+    const { client, onSelectTask } = setup();
     press("p", { ctrlKey: true });
     await flush();
     expect(screen.queryByRole("group", { name: "Recent" })).toBeNull();
     fireEvent.change(combobox(), { target: { value: "docs" } });
     expect(optionTexts()).toEqual(["write the docsbeta"]);
     fireEvent.keyDown(combobox(), { key: "Enter" });
-    expect(onSelectTask).toHaveBeenCalledWith("t2");
+    // The record itself, as the palette read it: the workspace may not have read it yet.
+    expect(onSelectTask).toHaveBeenCalledWith(client.tasks[1]);
     expect(screen.queryByRole("dialog")).toBeNull();
     press("p", { ctrlKey: true });
     await flush();
     const recent = screen.getByRole("group", { name: "Recent" });
     expect(within(recent).getByRole("option").textContent).toContain("write the docs");
+  });
+
+  it("chooses a task under Recent before its fresh read answers, with the record it last saw", async () => {
+    const { client, onSelectTask } = setup();
+    press("p", { ctrlKey: true });
+    await flush();
+    fireEvent.change(combobox(), { target: { value: "docs" } });
+    fireEvent.keyDown(combobox(), { key: "Enter" });
+    onSelectTask.mockClear();
+    client.listTasks = () => new Promise(() => {});
+    press("p", { ctrlKey: true });
+    await flush();
+    const recent = screen.getByRole("group", { name: "Recent" });
+    fireEvent.click(within(recent).getByRole("option"));
+    expect(onSelectTask).toHaveBeenCalledWith(client.tasks[1]);
+  });
+
+  it("does not choose a task under Recent that its fresh read no longer lists", async () => {
+    const { client, onSelectTask } = setup();
+    press("p", { ctrlKey: true });
+    await flush();
+    fireEvent.change(combobox(), { target: { value: "docs" } });
+    fireEvent.keyDown(combobox(), { key: "Enter" });
+    onSelectTask.mockClear();
+    // The account lost the task's project: the next read leaves it out.
+    client.tasks = client.tasks.filter((t) => t.id !== "t2");
+    press("p", { ctrlKey: true });
+    await flush();
+    const recent = screen.getByRole("group", { name: "Recent" });
+    fireEvent.click(within(recent).getByRole("option"));
+    expect(onSelectTask).not.toHaveBeenCalled();
   });
 
   it("runs a quick action on click", async () => {

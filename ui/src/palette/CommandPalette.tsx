@@ -16,7 +16,8 @@ type Load = { state: "idle" } | { state: "loading" } | { state: "done"; tasks: T
 interface Props {
   client: AdaClient;
   actions: QuickAction[];
-  onSelectTask: (id: string) => void;
+  // The chosen task's record as the palette read it: the workspace's own list may predate it.
+  onSelectTask: (task: Task) => void;
 }
 
 export function CommandPalette({ client, actions, onSelectTask }: Props) {
@@ -32,6 +33,8 @@ export function CommandPalette({ client, actions, onSelectTask }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<Element | null>(null);
   const generation = useRef(0);
+  // The record each chosen task had, so a Recent task chosen before the next read still opens.
+  const chosenTasks = useRef(new Map<string, Task>());
   const id = useId();
 
   const show = useCallback((initial: Scope) => {
@@ -119,8 +122,14 @@ export function CommandPalette({ client, actions, onSelectTask }: Props) {
       return;
     }
     close();
-    if (item.kind === "task") onSelectTask(item.id);
-    else actions.find((a) => a.id === item.id)?.run();
+    if (item.kind === "task") {
+      // The remembered record only until the fresh read answers: a read that lacks the task wins.
+      const task = tasks ? tasks.find((t) => t.id === item.id) : chosenTasks.current.get(item.id);
+      if (task) {
+        chosenTasks.current.set(task.id, task);
+        onSelectTask(task);
+      }
+    } else actions.find((a) => a.id === item.id)?.run();
   };
 
   const onInputKey = (e: KeyboardEvent<HTMLInputElement>) => {
