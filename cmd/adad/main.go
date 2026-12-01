@@ -453,11 +453,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return api.NewWeb(s, hub, api.WebConfig{Name: name, Origin: origin, Owner: ownerAccount, UI: ui, Clock: time.Now}, execution)
 	}, stderr)
 	defer web.Close()
+	web.useIssuer(newIssuer(issuerConfig{dir: filepath.Join(opts.stateDir, "config", "acme"), store: s, log: stderr}))
 	execution.Listener = web
 	server := &http.Server{Handler: api.New(s, hub, func(*http.Request) (string, error) { return ownerAccount, nil }, execution), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 1 << 20, IdleTimeout: 60 * time.Second}
 	server.RegisterOnShutdown(hub.Close)
 	// Before serving, so the owner's first status read already sees it; a failure only keeps it off.
 	web.start()
+	web.startIssuance()
 	serveErr := make(chan error, 1)
 	startup.close()
 	go func() { serveErr <- server.Serve(listener) }()

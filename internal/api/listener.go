@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -20,6 +21,39 @@ type ListenerStatus struct {
 	Reason      string               `json:"reason"` // "" while serving, else why it is off
 	Message     string               `json:"message"`
 	Certificate *ListenerCertificate `json:"certificate"` // nil when no pair is installed
+	Issuance    ListenerIssuance     `json:"issuance"`
+}
+
+// ListenerIssuance is the certificate's issuance through DNS-01; the token itself is never in it.
+type ListenerIssuance struct {
+	Enabled          bool     `json:"enabled"`
+	ZoneID           string   `json:"zone_id"`
+	TokenInstalledAt string   `json:"token_installed_at"`
+	State            string   `json:"state"` // off, idle, issuing or failed
+	LastSuccess      string   `json:"last_success"`
+	NextRenewal      string   `json:"next_renewal"`
+	Notices          []Notice `json:"notices"`
+}
+
+// MarshalJSON writes no notices as [].
+func (i ListenerIssuance) MarshalJSON() ([]byte, error) {
+	type plain ListenerIssuance
+	if i.Notices == nil {
+		i.Notices = []Notice{}
+	}
+	return json.Marshal(plain(i))
+}
+
+// Notice is what the owner is told about the certificate's issuance. Kind is renewal_failed,
+// expiry_warning, foreign_record, cleanup_pending or token_refused; Step, when set, names the
+// failed step; NextRetry may be "".
+type Notice struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	At        string `json:"at"`
+	Step      string `json:"step"`
+	NextRetry string `json:"next_retry"`
+	Message   string `json:"message"`
 }
 
 // ListenerCertificate describes the installed pair's leaf, valid or not.
@@ -41,6 +75,9 @@ type ListenerControl interface {
 	Status() ListenerStatus
 	Configure(ctx context.Context, s ListenerSetting) (ListenerStatus, error)
 	InstallCertificate(ctx context.Context, certPath, keyPath string) (ListenerStatus, error)
+	// InstallDNSToken copies the token file at path into adad's configuration with the zone id.
+	InstallDNSToken(ctx context.Context, path, zoneID string) (ListenerStatus, error)
+	RemoveDNSToken(ctx context.Context) (ListenerStatus, error)
 }
 
 // ListenerError is a refused setting or certificate: Code is the API's error code and Message a
@@ -55,7 +92,7 @@ func (e *ListenerError) Error() string { return e.Code + ": " + e.Message }
 var ErrListenerStopped = errors.New("the network listener has stopped")
 
 // listenerRefusals are the codes a ListenerError answers with 400.
-var listenerRefusals = map[string]bool{"address_invalid": true, "name_invalid": true, "certificate_invalid": true, "certificate_expired": true, "certificate_name": true}
+var listenerRefusals = map[string]bool{"address_invalid": true, "name_invalid": true, "certificate_invalid": true, "certificate_expired": true, "certificate_name": true, "token_invalid": true, "zone_invalid": true}
 
 // ValidateListenerSetting refuses an address that is not a usable IP literal and port, and a
 // name that is not a lowercase DNS host name; either may be "" while unset.
@@ -204,6 +241,56 @@ func (h *handler) installCertificate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, err := l.InstallCertificate(r.Context(), input.Certificate, input.Key)
+	if err != nil {
+		listenerFailure(w, err)
+		return
+	}
+	writeJSON(w, 200, status)
+}
+
+// ValidZoneID reports whether zone is a zone id: 32 lowercase hex characters.
+func ValidZoneID(zone string) bool {
+	return len(zone) == 32 && strings.Trim(zone, "0123456789abcdef") == ""
+}
+
+var errZoneInvalid = &ListenerError{"zone_invalid", "The zone id must be 32 hex characters, as the zone's overview page shows it."}
+
+func (h *handler) installDNSToken(w http.ResponseWriter, r *http.Request) {
+	l, ok := h.listener(w, r)
+	if !ok {
+		return
+	}
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Path   *string `json:"path"`
+		ZoneID *string `json:"zone_id"`
+	}
+	if err := decode(body, &input); err != nil || input.Path == nil || input.ZoneID == nil || !validRepoPath(*input.Path) {
+		writeError(w, 400, "bad_request")
+		return
+	}
+	zone := strings.ToLower(*input.ZoneID)
+	if !ValidZoneID(zone) {
+		listenerFailure(w, errZoneInvalid)
+		return
+	}
+	status, err := l.InstallDNSToken(r.Context(), *input.Path, zone)
+	if err != nil {
+		listenerFailure(w, err)
+		return
+	}
+	writeJSON(w, 200, status)
+}
+
+func (h *handler) removeDNSToken(w http.ResponseWriter, r *http.Request) {
+	l, ok := h.listener(w, r)
+	if !ok {
+		return
+	}
+	status, err := l.RemoveDNSToken(r.Context())
 	if err != nil {
 		listenerFailure(w, err)
 		return

@@ -356,6 +356,7 @@ func (s *Store) validateSchema(ctx context.Context) error {
 		"SELECT root,user,granted FROM import_root_grants LIMIT 0",
 		"SELECT default_mode FROM projects LIMIT 0",
 		"SELECT id,attempt,task_revision,snapshot,backend,mode,workspace,policy_version,generation,decision,decided_by,decided,expires,idempotency_key FROM permission_decisions LIMIT 0",
+		"SELECT id,host,record_name,txt_value,order_url,record_id,state,created_at,closed_at,cleanup_attempts,next_cleanup_at FROM acme_challenge_intents LIMIT 0",
 	} {
 		rows, err := s.db.QueryContext(ctx, query)
 		if err != nil {

@@ -1,0 +1,546 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cristiangirlea/ada-os/internal/api"
+	"github.com/cristiangirlea/ada-os/internal/store"
+)
+
+var bg = context.Background()
+
+func TestIssuanceAgainstAFakeACMEServerInstallsAPairTheListenerServes(t *testing.T) {
+	f := newACMEFixture(t)
+	if s := f.l.Status(); s.State != "off" || s.Issuance.State != "off" || s.Issuance.Enabled {
+		t.Fatalf("before the token: %+v", s)
+	}
+	status := f.installToken(t)
+	if !status.Issuance.Enabled || status.Issuance.ZoneID != f.dns.zone || status.Issuance.TokenInstalledAt != testNow.Format(time.RFC3339) {
+		t.Fatalf("after the token: %+v", status.Issuance)
+	}
+	// No valid pair: the first issuance is due at once.
+	f.i.runDue(bg)
+	if f.acme.orderCount() != 1 {
+		t.Fatalf("%d orders", f.acme.orderCount())
+	}
+	s := f.l.Status()
+	if s.State != "serving" || s.Certificate == nil || s.Issuance.State != "idle" || s.Issuance.LastSuccess != testNow.Format(time.RFC3339) {
+		t.Fatalf("after issuance: %+v %+v", s, s.Issuance)
+	}
+	// A 90-day certificate is renewed at half its lifetime, 45 days in.
+	if s.Issuance.NextRenewal != testNow.Add(45*24*time.Hour).Format(time.RFC3339) {
+		t.Fatalf("next renewal %s", s.Issuance.NextRenewal)
+	}
+	got, err := handshake(t, f.address, f.ca)
+	if err != nil || got != s.Certificate.SHA256 {
+		t.Fatalf("served %s, %v; installed %s", got, err, s.Certificate.SHA256)
+	}
+	if len(f.dns.values(f.dns.name())) != 0 || len(f.openIntents(t)) != 0 {
+		t.Fatalf("left behind: records %v, intents %+v", f.dns.values(f.dns.name()), f.openIntents(t))
+	}
+	if len(s.Issuance.Notices) != 0 {
+		t.Fatalf("notices %+v", s.Issuance.Notices)
+	}
+	// The account key is made once: a second issuance registers the same key, with a fresh certificate key.
+	f.clock.Advance(45 * 24 * time.Hour)
+	f.i.runDue(bg)
+	f.acme.mu.Lock()
+	accounts, keys := f.acme.accounts, f.acme.certKeys
+	f.acme.mu.Unlock()
+	if f.acme.orderCount() != 2 || len(accounts) != 2 || accounts[0] != accounts[1] || len(keys) != 2 || string(keys[0]) == string(keys[1]) {
+		t.Fatalf("orders %d, accounts %v, %d certificate keys", f.acme.orderCount(), accounts, len(keys))
+	}
+	if _, err := readPrivate(filepath.Join(f.dir, "acme", "account.key"), maxPEMBytes); err != nil {
+		t.Fatalf("the account key is not owner-only: %v", err)
+	}
+}
+
+func TestRenewalIsDueThirtyDaysBeforeExpiryOrAtHalfTheLifetimeWhicheverIsFirst(t *testing.T) {
+	for _, c := range []struct {
+		lifetime, due time.Duration
+	}{{90 * 24 * time.Hour, 45 * 24 * time.Hour}, {45 * 24 * time.Hour, 15 * 24 * time.Hour}, {200 * 24 * time.Hour, 100 * 24 * time.Hour}} {
+		f := newACMEFixture(t)
+		f.acme.lifetime = c.lifetime
+		f.installToken(t)
+		f.i.runDue(bg)
+		if f.acme.orderCount() != 1 {
+			t.Fatalf("%s: the first issuance did not run", c.lifetime)
+		}
+		f.clock.Advance(c.due - time.Second)
+		if next := f.i.runDue(bg); f.acme.orderCount() != 1 || !next.Equal(testNow.Add(c.due)) {
+			t.Fatalf("%s: renewed before it was due, or next %s", c.lifetime, next)
+		}
+		f.clock.Advance(time.Second)
+		f.i.runDue(bg)
+		if f.acme.orderCount() != 2 {
+			t.Fatalf("%s: not renewed when due", c.lifetime)
+		}
+	}
+}
+
+func TestAFailureRetriesAfterOneTwoFourEightSixteenThenTwentyFourHoursAndARestartKeepsIt(t *testing.T) {
+	f := newACMEFixture(t)
+	f.acme.set(func(a *fakeACME) { a.failOrder = true })
+	f.installToken(t)
+	f.i.runDue(bg)
+	tries := 1
+	for _, wait := range []time.Duration{1, 2, 4, 8, 16, 24, 24} {
+		wait *= time.Hour
+		failed := f.notices("renewal_failed")
+		if len(failed) != 1 || failed[0].Step != "order" || failed[0].NextRetry != f.clock.Now().Add(wait).Format(time.RFC3339) || failed[0].At != f.clock.Now().Format(time.RFC3339) {
+			t.Fatalf("after try %d: %+v", tries, f.l.Status().Issuance)
+		}
+		if f.l.Status().Issuance.State != "failed" {
+			t.Fatalf("state %s", f.l.Status().Issuance.State)
+		}
+		f.clock.Advance(wait - time.Second)
+		f.i.runDue(bg)
+		if n := countTries(f); n != tries {
+			t.Fatalf("%d tries during the backoff, want %d", n, tries)
+		}
+		if tries == 7 {
+			// A restart keeps the backoff and the notice.
+			f.restart(t)
+			if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].NextRetry != f.clock.Now().Add(time.Second).Format(time.RFC3339) {
+				t.Fatalf("after the restart: %+v", f.l.Status().Issuance)
+			}
+			f.i.runDue(bg)
+			if n := countTries(f); n != tries {
+				t.Fatal("the restart tried at once")
+			}
+		}
+		f.clock.Advance(time.Second)
+		f.i.runDue(bg)
+		tries++
+		if n := countTries(f); n != tries {
+			t.Fatalf("%d tries after %s, want %d", n, wait, tries)
+		}
+	}
+	f.acme.set(func(a *fakeACME) { a.failOrder = false })
+	f.clock.Advance(24 * time.Hour)
+	f.i.runDue(bg)
+	if s := f.l.Status(); s.State != "serving" || len(s.Issuance.Notices) != 0 || s.Issuance.State != "idle" {
+		t.Fatalf("after a success: %+v", s)
+	}
+	data, err := readPrivate(filepath.Join(f.dir, "acme", "state.json"), maxSmallBytes)
+	if err != nil || strings.Contains(string(data), "order") {
+		t.Fatalf("state.json %s, %v", data, err)
+	}
+}
+
+// countTries is how many issuances reached the certificate authority: each registers its account.
+func countTries(f *acmeFixture) int {
+	f.acme.mu.Lock()
+	defer f.acme.mu.Unlock()
+	return len(f.acme.accounts)
+}
+
+func TestEachFailureIsNoticedWhenItHappensAndExpiryIsWarnedFromFourteenDaysBefore(t *testing.T) {
+	f := newACMEFixture(t)
+	f.acme.lifetime = 100 * 24 * time.Hour
+	f.installToken(t)
+	f.i.runDue(bg)
+	// Half of 100 days: renewal is due at 50, the certificate expires at 100.
+	f.acme.set(func(a *fakeACME) { a.failValidation = true })
+	f.clock.Advance(50 * 24 * time.Hour)
+	f.i.runDue(bg)
+	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].Step != "validation" || failed[0].Message == "" {
+		t.Fatalf("a failure 50 days before expiry: %+v", f.l.Status().Issuance.Notices)
+	}
+	if w := f.notices("expiry_warning"); len(w) != 0 {
+		t.Fatalf("a warning 50 days before expiry: %+v", w)
+	}
+	f.clock.Advance(36*24*time.Hour - time.Second)
+	if w := f.notices("expiry_warning"); len(w) != 0 {
+		t.Fatalf("a warning more than 14 days before expiry: %+v", w)
+	}
+	f.clock.Advance(time.Second)
+	w := f.notices("expiry_warning")
+	if len(w) != 1 || w[0].At != testNow.Add(86*24*time.Hour).Format(time.RFC3339) || !strings.Contains(w[0].Message, testNow.Add(100*24*time.Hour).Format("2006-01-02")) {
+		t.Fatalf("14 days before expiry: %+v", w)
+	}
+	f.acme.set(func(a *fakeACME) { a.failValidation = false })
+	f.clock.Advance(24 * time.Hour)
+	f.i.runDue(bg)
+	if n := f.l.Status().Issuance.Notices; len(n) != 0 {
+		t.Fatalf("after the renewal: %+v", n)
+	}
+}
+
+func TestTheExpiryWarningHoldsWithoutAnyFailure(t *testing.T) {
+	f := newACMEFixture(t)
+	// A pair installed from files, renewal not yet possible: no token.
+	cert, key := f.ca.pair(t, testNow.Add(-time.Hour), testNow.Add(20*24*time.Hour), testHost)
+	if _, err := f.l.InstallCertificate(bg, chosen(t, cert), chosen(t, key)); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.notices("expiry_warning"); len(w) != 0 {
+		t.Fatalf("20 days before expiry: %+v", w)
+	}
+	f.clock.Advance(6 * 24 * time.Hour)
+	if w := f.notices("expiry_warning"); len(w) != 1 || len(f.notices("renewal_failed")) != 0 {
+		t.Fatalf("14 days before expiry: %+v", f.l.Status().Issuance.Notices)
+	}
+}
+
+func TestTheChallengeRecordIsDeletedAfterASuccessAndAfterAFailedValidation(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.acme.set(func(a *fakeACME) { a.failValidation = true })
+	f.i.runDue(bg)
+	if len(f.notices("renewal_failed")) != 1 || len(f.dns.values(f.dns.name())) != 0 || len(f.openIntents(t)) != 0 {
+		t.Fatalf("after a failed validation: records %v, intents %+v, notices %+v", f.dns.values(f.dns.name()), f.openIntents(t), f.l.Status().Issuance.Notices)
+	}
+	f.acme.set(func(a *fakeACME) { a.failValidation = false })
+	f.clock.Advance(time.Hour)
+	f.i.runDue(bg)
+	if f.l.Status().State != "serving" || len(f.dns.values(f.dns.name())) != 0 || len(f.openIntents(t)) != 0 {
+		t.Fatalf("after a success: records %v, intents %+v", f.dns.values(f.dns.name()), f.openIntents(t))
+	}
+	var closed int
+	f.dns.mu.Lock()
+	calls := append([]string{}, f.dns.calls...)
+	f.dns.mu.Unlock()
+	for _, c := range calls {
+		if strings.HasPrefix(c, "DELETE ") {
+			closed++
+		}
+	}
+	if closed != 2 {
+		t.Fatalf("calls %v", calls)
+	}
+}
+
+// leftover records an open intent and its record as a coordinator that stopped would leave them.
+func leftover(t *testing.T, f *acmeFixture, id, value string, withRecordID bool) {
+	t.Helper()
+	recordID := f.dns.add(value)
+	if err := f.store.OpenChallengeIntent(bg, store.ChallengeIntent{ID: id, Host: testHost, RecordName: f.dns.name(), TXTValue: value, OrderURL: f.acme.srv.URL + "/order/9"}, testNow.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if withRecordID {
+		if err := f.store.SetChallengeRecord(bg, id, recordID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestARestartDeletesALeftoverRecordByItsValue(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	leftover(t, f, "with-id", "value-with-id", true)
+	leftover(t, f, "without-id", "value-without-id", false)
+	f.restart(t)
+	f.i.reconcileAll(bg)
+	if v := f.dns.values(f.dns.name()); len(v) != 0 {
+		t.Fatalf("records left: %v", v)
+	}
+	if open := f.openIntents(t); len(open) != 0 {
+		t.Fatalf("intents left open: %+v", open)
+	}
+}
+
+func TestACrashBetweenTheCreateCallAndRecordingTheIDIsCleanedByValueAtTheRestart(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.i.step = func(step string) error {
+		if step == "record-created" {
+			return errStopped
+		}
+		return nil
+	}
+	f.i.runDue(bg)
+	open := f.openIntents(t)
+	if len(open) != 1 || open[0].RecordID != "" || len(f.dns.values(f.dns.name())) != 1 || f.dns.values(f.dns.name())[0] != open[0].TXTValue {
+		t.Fatalf("after the crash: intents %+v, records %v", open, f.dns.values(f.dns.name()))
+	}
+	f.restart(t)
+	f.i.reconcileAll(bg)
+	if v := f.dns.values(f.dns.name()); len(v) != 0 || len(f.openIntents(t)) != 0 {
+		t.Fatalf("after the restart: records %v, intents %+v", v, f.openIntents(t))
+	}
+}
+
+func TestAFailedCleanupKeepsTheIntentOpenAndRetriesOnItsOwnTimerUntilTheDeletionIsConfirmed(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.dns.set(func(d *fakeDNS) { d.failDelete = true })
+	// The listing works for the reconciliation before the challenge, then fails with the deletion.
+	f.i.step = func(step string) error {
+		if step == "record-created" {
+			f.dns.set(func(d *fakeDNS) { d.failList = true })
+		}
+		return nil
+	}
+	next := f.i.runDue(bg)
+	f.i.step = nil
+	if f.l.Status().State != "serving" {
+		t.Fatalf("the issuance did not succeed: %+v", f.l.Status())
+	}
+	open := f.openIntents(t)
+	if len(open) != 1 || open[0].CleanupAttempts != 1 || open[0].NextCleanupAt != testNow.Add(time.Minute).Format(time.RFC3339Nano) {
+		t.Fatalf("intents %+v", open)
+	}
+	if !next.Equal(testNow.Add(time.Minute)) {
+		t.Fatalf("the next wake is %s, not the cleanup's", next)
+	}
+	if p := f.notices("cleanup_pending"); len(p) != 1 || p[0].Step != "cleanup" || p[0].NextRetry != testNow.Add(time.Minute).Format(time.RFC3339) {
+		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
+	}
+	// Doubling from 1 minute: 1, 2, 4 ... while it fails, with no issuance due.
+	wait, retries := time.Minute, 0
+	for range 3 {
+		f.clock.Advance(wait - time.Second)
+		before := f.dns.callCount()
+		f.i.runDue(bg)
+		if f.dns.callCount() != before {
+			t.Fatal("cleanup retried before its time")
+		}
+		f.clock.Advance(time.Second)
+		next = f.i.runDue(bg)
+		retries++
+		wait *= 2
+		if f.dns.callCount() == before || !next.Equal(f.clock.Now().Add(wait)) || f.openIntents(t)[0].CleanupAttempts != 1+retries {
+			t.Fatalf("after retry %d: next %s, intents %+v", retries, next, f.openIntents(t))
+		}
+	}
+	if f.acme.orderCount() != 1 {
+		t.Fatalf("%d orders: cleanup waited for or stood in for an issuance", f.acme.orderCount())
+	}
+	if len(f.openIntents(t)) != 1 || len(f.dns.values(f.dns.name())) != 1 {
+		t.Fatal("closed without a confirmed deletion")
+	}
+	f.dns.set(func(d *fakeDNS) { d.failList, d.failDelete = false, false })
+	f.clock.Advance(wait)
+	f.i.runDue(bg)
+	if len(f.openIntents(t)) != 0 || len(f.dns.values(f.dns.name())) != 0 || len(f.notices("cleanup_pending")) != 0 {
+		t.Fatalf("after the deletion: intents %+v, records %v", f.openIntents(t), f.dns.values(f.dns.name()))
+	}
+}
+
+func TestCleanupBackoffDoublesFromAMinuteToAnHour(t *testing.T) {
+	want := []time.Duration{1, 2, 4, 8, 16, 32, 60, 60}
+	for attempts, w := range want {
+		if got := cleanupBackoff(attempts); got != w*time.Minute {
+			t.Fatalf("after %d failures: %s", attempts, got)
+		}
+	}
+}
+
+func TestATXTRecordWhoseValueNoIntentHoldsIsLeftInPlaceWithANotice(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.dns.add("someone-elses-value")
+	leftover(t, f, "mine", "my-value", false)
+	f.i.reconcileAll(bg)
+	if v := f.dns.values(f.dns.name()); len(v) != 1 || v[0] != "someone-elses-value" {
+		t.Fatalf("records %v", v)
+	}
+	if n := f.notices("foreign_record"); len(n) != 1 || n[0].Message == "" {
+		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
+	}
+	// Issuance goes on beside it, and leaves it.
+	f.i.runDue(bg)
+	if f.l.Status().State != "serving" {
+		t.Fatalf("status %+v", f.l.Status())
+	}
+	if v := f.dns.values(f.dns.name()); len(v) != 1 || v[0] != "someone-elses-value" {
+		t.Fatalf("records %v", v)
+	}
+}
+
+func TestTheDNSClientRefusesAnyOtherNameOrZoneBeforeCalling(t *testing.T) {
+	dns := newFakeDNS(t, testHost)
+	dns.refuse = true
+	c := &dnsClient{base: dns.base(), zone: dns.zone, host: testHost, token: dns.token, client: dns.srv.Client()}
+	for _, name := range []string{"_acme-challenge.other.adanext.si", "home.adanext.si", "_acme-challenge.home.adanext.si.", "x._acme-challenge.home.adanext.si"} {
+		if _, err := c.list(bg, name); err == nil {
+			t.Fatalf("listed %s", name)
+		}
+		if _, err := c.create(bg, name, "v"); err == nil {
+			t.Fatalf("created %s", name)
+		}
+		if err := c.remove(bg, name, strings.Repeat("a", 32)); err == nil {
+			t.Fatalf("deleted at %s", name)
+		}
+	}
+	for _, id := range []string{"", "../../zones", "a/b", "a?b=1", strings.Repeat("a", 65)} {
+		if err := c.remove(bg, dns.name(), id); err == nil {
+			t.Fatalf("deleted id %q", id)
+		}
+	}
+	other := *c
+	other.zone = "../" + strings.Repeat("a", 29)
+	if _, err := other.list(bg, dns.name()); err == nil {
+		t.Fatal("listed on a malformed zone")
+	}
+	if dns.callCount() != 0 {
+		t.Fatalf("calls %v", dns.calls)
+	}
+}
+
+func TestTheTokenAppearsInNoLogErrorStatusOrNotice(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.dns.set(func(d *fakeDNS) { d.failCreate, d.echo = true, true })
+	f.i.runDue(bg)
+	if len(f.notices("renewal_failed")) != 1 || f.notices("renewal_failed")[0].Step != "dns_create" {
+		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
+	}
+	c := &dnsClient{base: f.dns.base(), zone: f.dns.zone, host: testHost, token: f.dns.token, client: f.dns.srv.Client()}
+	_, err := c.create(bg, f.dns.name(), "v")
+	if err == nil {
+		t.Fatal("the failing create succeeded")
+	}
+	status, _ := json.Marshal(f.l.Status())
+	state, _ := os.ReadFile(filepath.Join(f.dir, "acme", "state.json"))
+	dnsJSON, _ := os.ReadFile(filepath.Join(f.dir, "acme", "dns.json"))
+	for what, text := range map[string]string{"the log": f.log.String(), "the error": err.Error(), "the status": string(status), "state.json": string(state), "dns.json": string(dnsJSON)} {
+		if strings.Contains(text, f.dns.token) || strings.Contains(strings.ToLower(text), "bearer") || strings.Contains(strings.ToLower(text), "authorization") {
+			t.Fatalf("%s holds the token or its header: %s", what, text)
+		}
+	}
+	if !strings.Contains(f.log.String(), "dns_create") && !strings.Contains(f.log.String(), "challenge record") {
+		t.Fatalf("the log does not say what failed: %s", f.log.String())
+	}
+}
+
+func TestATokenFileReadableByOthersIsRefusedAndNotUsed(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	loosen(t, filepath.Join(f.dir, "acme", "cloudflare.token"))
+	f.dns.set(func(d *fakeDNS) { d.refuse = true })
+	f.i.runDue(bg)
+	refused := f.notices("token_refused")
+	if len(refused) != 1 || refused[0].Step != "token" || len(f.notices("renewal_failed")) != 0 || f.l.Status().Issuance.State != "failed" {
+		t.Fatalf("notices %+v", f.l.Status().Issuance)
+	}
+	if f.acme.orderCount() != 0 || f.dns.callCount() != 0 {
+		t.Fatal("the refused token was used")
+	}
+}
+
+func TestADNSTokenFileIsCheckedAndCopiedOwnerOnlyAndRemoved(t *testing.T) {
+	f := newACMEFixture(t)
+	var refusal *api.ListenerError
+	for name, content := range map[string]string{"short": "abc", "long": strings.Repeat("a", 201), "spaces": "abcd efgh ijkl mnop qrst", "quotes": `"` + strings.Repeat("a", 24) + `"`, "two lines": strings.Repeat("a", 24) + "\n" + strings.Repeat("b", 24), "empty": ""} {
+		if _, err := f.l.InstallDNSToken(bg, chosen(t, []byte(content)), f.dns.zone); !errors.As(err, &refusal) || refusal.Code != "token_invalid" || content != "" && strings.Contains(refusal.Message, content) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	dir := t.TempDir()
+	if _, err := f.l.InstallDNSToken(bg, dir, f.dns.zone); !errors.As(err, &refusal) || refusal.Code != "token_invalid" || strings.Contains(refusal.Message, dir) {
+		t.Fatalf("a directory: %v", err)
+	}
+	if _, err := f.l.InstallDNSToken(bg, filepath.Join(dir, "missing"), f.dns.zone); !errors.As(err, &refusal) || refusal.Code != "token_invalid" {
+		t.Fatalf("a missing file: %v", err)
+	}
+	if _, err := f.l.InstallDNSToken(bg, chosen(t, []byte(f.dns.token)), "NOT-A-ZONE"); !errors.As(err, &refusal) || refusal.Code != "zone_invalid" {
+		t.Fatalf("a bad zone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "acme", "cloudflare.token")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a refused token was written: %v", err)
+	}
+	status := f.installToken(t)
+	data, err := readPrivate(filepath.Join(f.dir, "acme", "cloudflare.token"), maxSmallBytes)
+	if err != nil || string(data) != f.dns.token {
+		t.Fatalf("the copied token: %v", err)
+	}
+	if !status.Issuance.Enabled || status.Issuance.ZoneID != f.dns.zone {
+		t.Fatalf("status %+v", status.Issuance)
+	}
+	status, err = f.l.RemoveDNSToken(bg)
+	if err != nil || status.Issuance.Enabled || status.Issuance.State != "off" || status.Issuance.ZoneID != "" || status.Issuance.TokenInstalledAt != "" {
+		t.Fatalf("after removal: %+v, %v", status.Issuance, err)
+	}
+	for _, name := range []string{"cloudflare.token", "dns.json"} {
+		if _, err := os.Lstat(filepath.Join(f.dir, "acme", name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s left: %v", name, err)
+		}
+	}
+	f.i.runDue(bg)
+	if f.acme.orderCount() != 0 {
+		t.Fatal("issued without a token")
+	}
+	// After a restart, a token installed before is found again.
+	f.installToken(t)
+	f.restart(t)
+	if s := f.l.Status().Issuance; !s.Enabled || s.ZoneID != f.dns.zone || s.TokenInstalledAt == "" {
+		t.Fatalf("after a restart: %+v", s)
+	}
+}
+
+func TestIssuanceIsOffUntilTheListenerHasANameAndAnAddress(t *testing.T) {
+	f := newACMEFixture(t)
+	if _, err := f.l.Configure(bg, api.ListenerSetting{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.installToken(t)
+	f.i.runDue(bg)
+	if s := f.l.Status().Issuance; s.Enabled || s.State != "off" || f.acme.orderCount() != 0 {
+		t.Fatalf("without a name: %+v, %d orders", s, f.acme.orderCount())
+	}
+	if _, err := f.l.Configure(bg, api.ListenerSetting{Enabled: true, Address: f.address, Name: testHost}); err != nil {
+		t.Fatal(err)
+	}
+	f.i.runDue(bg)
+	if f.acme.orderCount() != 1 || f.l.Status().State != "serving" {
+		t.Fatalf("with both: %d orders, %+v", f.acme.orderCount(), f.l.Status())
+	}
+}
+
+func TestTheIssuanceLoopRunsOnTheInjectedClock(t *testing.T) {
+	f := newACMEFixture(t)
+	timers := newFakeTimers(f.clock)
+	f.i.after = timers.after
+	f.installToken(t)
+	ctx, cancel := context.WithCancel(bg)
+	done := make(chan struct{})
+	go func() { defer close(done); f.i.loop(ctx) }()
+	defer func() { cancel(); <-done }()
+	waitFor(t, func() bool { return f.acme.orderCount() == 1 && timers.waiting() >= 1 })
+	timers.advance(45*24*time.Hour - time.Second)
+	if f.acme.orderCount() != 1 {
+		t.Fatal("renewed early")
+	}
+	timers.advance(time.Second)
+	waitFor(t, func() bool { return f.acme.orderCount() == 2 })
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestALeftoverIntentTheStartCannotReconcileGoesOnTheCleanupTimer(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	leftover(t, f, "left", "left-value", false)
+	loosen(t, filepath.Join(f.dir, "acme", "cloudflare.token"))
+	f.restart(t)
+	f.i.reconcileAll(bg)
+	open := f.openIntents(t)
+	if len(open) != 1 || open[0].NextCleanupAt != testNow.Add(time.Minute).Format(time.RFC3339Nano) || len(f.notices("cleanup_pending")) != 1 {
+		t.Fatalf("intents %+v, notices %+v", open, f.l.Status().Issuance.Notices)
+	}
+	// The owner installs the token again; the timer's next pass deletes the record.
+	f.installToken(t)
+	f.clock.Advance(time.Minute)
+	f.i.cleanupDue(bg)
+	if len(f.openIntents(t)) != 0 || len(f.dns.values(f.dns.name())) != 0 {
+		t.Fatalf("after the retry: intents %+v, records %v", f.openIntents(t), f.dns.values(f.dns.name()))
+	}
+}
