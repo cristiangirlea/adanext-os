@@ -256,7 +256,8 @@ func TestRemovedMemberStreamEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if err := f.s.RemoveMember(context.Background(), "a", "alice"); err != nil {
+	addCoOwner(t, f.s, "a")
+	if err := removeMember(context.Background(), f.s, "a", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	f.hub.Notify("limits-attempt")

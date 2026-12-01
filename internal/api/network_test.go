@@ -1153,7 +1153,7 @@ func TestTheOwnerChannelManagesAccounts(t *testing.T) {
 	if r := f.owner(t, "DELETE", "/v1/accounts/"+id, nil); r.status != 409 || r.code(t) != "account_in_use" {
 		t.Fatalf("remove a member: %d %s", r.status, r.body)
 	}
-	if err := f.s.RemoveMember(context.Background(), "p", id); err != nil {
+	if err := removeMember(context.Background(), f.s, "p", id); err != nil {
 		t.Fatal(err)
 	}
 	cookie := f.mustEnroll(t, f.newCode(t, id), newSoftKey(t))

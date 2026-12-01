@@ -437,7 +437,8 @@ func TestSnapshotStoresItsPatchesAndSelectedFilesForMembers(t *testing.T) {
 	if status, read := p.call(t, "bob", "POST", path, "snap-bob", body); status != 404 || p.inspector.captures.Load() != captures {
 		t.Fatalf("non-member snapshot = %d %s, captures %d", status, read, p.inspector.captures.Load())
 	}
-	if err := p.s.RemoveMember(context.Background(), project.ID, "alice"); err != nil {
+	addCoOwner(t, p.s, project.ID)
+	if err := removeMember(context.Background(), p.s, project.ID, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	if status, read := p.call(t, "alice", "POST", path, "snap-1", body); status != 404 {
@@ -603,10 +604,11 @@ func TestAFailedSnapshotRemovesTheBlobsOnlyItWrote(t *testing.T) {
 		t.Fatalf("first snapshot = %d %s", status, data)
 	}
 	first := decodeJSON[snapshotResult](t, data)
+	addCoOwner(t, p.s, project.ID)
 	// The member is removed during the second capture, so its record fails
 	// after the patches (committed by the first) and the new file are written.
 	capturer.after = func() {
-		if err := p.s.RemoveMember(context.Background(), project.ID, "alice"); err != nil {
+		if err := removeMember(context.Background(), p.s, project.ID, "alice"); err != nil {
 			t.Error(err)
 		}
 	}

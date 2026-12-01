@@ -31,11 +31,6 @@ func (s *Store) AddMember(ctx context.Context, project, user, role string) error
 	return err
 }
 
-func (s *Store) RemoveMember(ctx context.Context, project, user string) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM project_members WHERE project=? AND user=?", project, user)
-	return err
-}
-
 type rowQuerier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }

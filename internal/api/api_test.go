@@ -29,6 +29,30 @@ type fixture struct {
 	server *http.Server
 }
 
+// removeMember takes user out of project through the guarded removal in one idempotent
+// transaction, acting as the removed user (not the owner) so the decisions it denies have an
+// existing author. The key names both, so no two removals replay each other.
+func removeMember(ctx context.Context, s *store.Store, project, user string) error {
+	key := "remove-member-" + project + "-" + user
+	_, err := s.Do(ctx, user, key, key, nil, func(tx *store.Tx) ([]byte, error) {
+		_, err := tx.RemoveMembership(ctx, project, user, key, time.Now())
+		return nil, err
+	})
+	return err
+}
+
+// addCoOwner gives project a second owner, for a test that removes its first: the guarded
+// removal refuses the last owner.
+func addCoOwner(t *testing.T, s *store.Store, project string) {
+	t.Helper()
+	if err := s.CreateUser(context.Background(), "co-owner", "Co-owner"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMember(context.Background(), project, "co-owner", "owner"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newFixture(t *testing.T, execution ...Execution) *fixture {
 	t.Helper()
 	ctx := context.Background()
@@ -268,7 +292,8 @@ func TestMalformedAndOversizeRequestsAreRejected(t *testing.T) {
 func TestRemovedMemberCannotReplayAnEarlierKey(t *testing.T) {
 	f := newFixture(t)
 	create(t, f, "key", "work")
-	if err := f.s.RemoveMember(context.Background(), "a", "alice"); err != nil {
+	addCoOwner(t, f.s, "a")
+	if err := removeMember(context.Background(), f.s, "a", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	code, body := f.request(t, "POST", "/v1/tasks", "key", "", []byte(`{"project":"a","objective":"work","criteria":"done"}`))

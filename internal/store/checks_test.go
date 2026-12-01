@@ -224,9 +224,7 @@ func TestCheckResultsTrackBaselineInvalidationAndLogMembership(t *testing.T) {
 			t.Fatalf("bob log of %s through another task = %v", run, err)
 		}
 	}
-	if err := s.RemoveMember(ctx, "p1", "bob"); err != nil {
-		t.Fatal(err)
-	}
+	removeMember(t, s, "p1", "bob")
 	if _, _, _, err := s.CheckLog(ctx, "bob", "", "r1"); !errors.Is(err, ErrNotMember) && !errors.Is(err, ErrNotFound) {
 		t.Fatalf("removed bob log = %v", err)
 	}
