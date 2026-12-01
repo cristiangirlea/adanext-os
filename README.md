@@ -13,15 +13,16 @@ integrate.
 ## Status
 
 Milestones M1 (in the Harness repository) to M3 are merged, and so is the code of M4. M4 stays
-in progress until its demonstrations are recorded (#124). M0 waits on two owner actions: branch
-protection for `main`, and which machine details and local paths leave the docs.
+in progress until its demonstrations are recorded (#124). M0 waits on one owner action: which
+machine details and local paths leave the docs.
 
 With a development build, the Electron app in `desktop/` started from source, a person can import
 a project, start a task on the claude or codex CLI through the pinned engine, follow its activity,
 run the checks the task declares, read its changes and files, and review it: findings, refine or
 accept. Agents run locally only; the VMware virtual machine is milestone M5 and not built yet.
-Also not there yet: an installer or a release (M9), the web interface (M4b), and the later
-milestones.
+Also not there yet: an installer or a package (M9), the rest of the web interface (M4b), and
+the later milestones. v0.1.0 is a developer preview of this state, built from source; see
+`CHANGELOG.md`.
 
 - `docs/plan.md`: the accepted plan.
 - `docs/implementation-status.md`: what is done, with evidence, and the decisions log.

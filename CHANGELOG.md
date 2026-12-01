@@ -1,10 +1,16 @@
 # Changelog
 
 What changed in AdaNext OS, newest first. Each pull request that changes what Ada does adds its
-line under Unreleased (see `AGENTS.md`). There are no releases yet. The plan and the reasons behind
-each change are in `docs/plan.md` and the decisions log of `docs/implementation-status.md`.
+line under Unreleased (see `AGENTS.md`); a release moves those lines into its own section. The
+plan and the reasons behind each change are in `docs/plan.md` and the decisions log of
+`docs/implementation-status.md`.
 
 ## Unreleased
+
+## 0.1.0 (2026-12-01), developer preview
+
+The first tagged version, built and run from source (`README.md`, Building). There is no
+installer or package yet (M9), and agents run locally only (the virtual machine is M5).
 
 ### M4b Web access
 

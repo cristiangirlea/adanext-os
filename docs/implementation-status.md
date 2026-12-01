@@ -6,7 +6,7 @@ are in `docs/backlog.md`.
 
 | Milestone | Status | Where | Next |
 |---|---|---|---|
-| M0 Baseline | in progress | this repository: #1, #12, #13, #14 merged | Owner actions 6 and 8 |
+| M0 Baseline | in progress | this repository: #1, #12, #13, #14 merged | Owner action 8 |
 | M1 Execution protocol | implemented | Harness issue #49 (closed): #50 to #53, `main` at `8dd2659` | Windows CI leg on Harness `main`, then verified |
 | M2 Durable coordinator | implemented | M2.1 to M2.4c merged, the last as #76 (`4ef4e5c`, 2026-10-16); follow-ups #82, #88, #94, #96, #101, #103, #107 and #111 (the last 2026-10-25); M2.1 verified | The open follow-up issues from the M2 reviews |
 | M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | Open: #83 (a repository in OneDrive with online-only metadata) |
@@ -2381,11 +2381,9 @@ Evidence, left for the supervisor:
    in the decisions log.
 5. Before M5: approve installing Packer and its VMware plugin at pinned versions, and choose the
    VM storage drive.
-6. Branch protection for `main`: GitHub Free offers it to public repositories only, and the
-   repository has been public since 2026-10-13. Protect `main` with a ruleset: pull requests
-   only, no force pushes, no deletion, the `check` status required once a run has reported on
-   `main`. Until then the protection is the deny rules, the push guard and merging only through
-   pull requests.
+6. ~~Branch protection for `main`~~ (done 2026-10-14: the ruleset "main: pull requests only,
+   CI green, merge commits" refuses deletion and force pushes and requires a pull request and the
+   `check (ubuntu-latest)` status; "release tags: immutable" protects `v*` tags).
 7. For M4b: a Cloudflare API token with `Zone > DNS > Edit` on `adanext.si` alone, kept in
    `adad`'s configuration and never in a repository, and two DNS-only records on the same
    private address: `home.adanext.si` and `preview.home.adanext.si` (the preview host, decisions
