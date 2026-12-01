@@ -128,14 +128,15 @@ describe("CommandPalette", () => {
   });
 
   it("chooses a task with Enter, closes, and lists it under Recent next time", async () => {
-    const { onSelectTask } = setup();
+    const { client, onSelectTask } = setup();
     press("p", { ctrlKey: true });
     await flush();
     expect(screen.queryByRole("group", { name: "Recent" })).toBeNull();
     fireEvent.change(combobox(), { target: { value: "docs" } });
     expect(optionTexts()).toEqual(["write the docsbeta"]);
     fireEvent.keyDown(combobox(), { key: "Enter" });
-    expect(onSelectTask).toHaveBeenCalledWith("t2");
+    // The record itself, as the palette read it: the workspace may not have read it yet.
+    expect(onSelectTask).toHaveBeenCalledWith(client.tasks[1]);
     expect(screen.queryByRole("dialog")).toBeNull();
     press("p", { ctrlKey: true });
     await flush();
