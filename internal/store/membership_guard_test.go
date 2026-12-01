@@ -1,10 +1,10 @@
 package store
 
 import (
+	"fmt"
 	"go/ast"
 	"go/build"
 	"go/constant"
-	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -94,6 +94,14 @@ func namesAConstant(e ast.Expr) bool {
 	return false
 }
 
+// noImports refuses every import: the guard needs only a package's own constants, and loading
+// the standard library would cost seconds on every run.
+type noImports struct{}
+
+func (noImports) Import(path string) (*types.Package, error) {
+	return nil, fmt.Errorf("guard: import %q not loaded", path)
+}
+
 // packageDeleteSites type-checks one package's files and returns where the value of a maximal
 // constant string expression in them deletes from project_members. Type errors, unresolved
 // imports among them, leave the package's own constants folded.
@@ -149,7 +157,7 @@ func productionDeleteSites(t *testing.T) []deleteSite {
 	t.Helper()
 	fset := token.NewFileSet()
 	parsed := map[string]*ast.File{}
-	imports := importer.Default()
+	imports := noImports{}
 	seen := map[string]bool{}
 	var sites []deleteSite
 	for _, goos := range membershipGOOS {
@@ -280,7 +288,7 @@ func sourceDeleteSites(t *testing.T, sources map[string]string) []deleteSite {
 		}
 		files = append(files, file)
 	}
-	return packageDeleteSites(fset, importer.Default(), files)
+	return packageDeleteSites(fset, noImports{}, files)
 }
 
 func TestTheMembershipGuardAllowsOnlyTheGuardedFunction(t *testing.T) {
