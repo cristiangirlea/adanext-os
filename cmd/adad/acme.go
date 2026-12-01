@@ -886,15 +886,16 @@ func (i *issuer) reconcileAll(ctx context.Context) {
 func (i *issuer) recheckForeign(ctx context.Context) {
 	i.mu.Lock()
 	due := !i.foreignCheck.IsZero() && !i.clock().Before(i.foreignCheck)
+	if due {
+		// Moved on before the listing, so a failing provider is asked again only an hour later.
+		i.foreignCheck = i.clock().Add(foreignRecheck)
+	}
 	i.mu.Unlock()
 	if !due {
 		return
 	}
 	c, err := i.dnsClient()
 	if err != nil {
-		i.mu.Lock()
-		i.foreignCheck = i.clock().Add(foreignRecheck)
-		i.mu.Unlock()
 		return
 	}
 	i.reconcile(ctx, c, nil, true)

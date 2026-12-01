@@ -1162,8 +1162,32 @@ func TestAValidPairFromFilesOutranksAPendingRetry(t *testing.T) {
 		t.Fatalf("%d tries: the pair was replaced at the retry", countTries(f))
 	}
 	data, err := readPrivate(filepath.Join(f.dir, "acme", "state.json"), maxSmallBytes)
-	if err != nil || !strings.Contains(string(data), `"backoff_seconds":3600`) {
+	if err != nil || !strings.Contains(string(data), `"backoff_seconds":3600`) || !strings.Contains(string(data), `"last_failure":null`) || !strings.Contains(string(data), `"next_try":""`) {
 		t.Fatalf("state.json %s, %v", data, err)
+	}
+}
+
+func TestAFailedForeignRecheckWaitsAnHourBeforeListingAgain(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	filesPair(t, f)
+	f.dns.add("foreign-value")
+	f.i.reconcileAll(bg)
+	if len(f.notices("foreign_record")) != 1 {
+		t.Fatal("no foreign notice")
+	}
+	f.clock.Advance(time.Hour)
+	f.dns.set(func(d *fakeDNS) { d.failList = true })
+	before := f.dns.callCount()
+	if next := f.i.runDue(bg); !next.Equal(f.clock.Now().Add(time.Hour)) {
+		t.Fatalf("after a failed listing the next one is at %s", next)
+	}
+	if f.dns.callCount() != before+1 {
+		t.Fatalf("%d calls for one recheck", f.dns.callCount()-before)
+	}
+	f.i.runDue(bg)
+	if f.dns.callCount() != before+1 {
+		t.Fatalf("listed again at once: %d calls", f.dns.callCount()-before)
 	}
 }
 
