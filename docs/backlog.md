@@ -647,7 +647,7 @@ assumes a desktop on the coordinator's host (decisions log, 2026-11-23, #147).
   restart; through the owner's HTTPS session, a directory with an untracked file inspected and
   imported through the chooser, then its snapshot taken with that file, a task created on it,
   readied and started.
-- [ ] **M4b.8 `home.adanext.si` and the DNS-01 client.** The Cloudflare token file (owner-only,
+- [x] **M4b.8 `home.adanext.si` and the DNS-01 client** (#178: #180, 2026-12-01). The Cloudflare token file (owner-only,
   refused when others can read it, never logged), the ACME client against a fake ACME server in
   tests, renewal on #8's schedule with its notices to the owner, the durable challenge intents and
   their cleanup and reconciliation (a forward migration), the desktop's page for replacing the

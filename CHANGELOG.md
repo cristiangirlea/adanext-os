@@ -7,6 +7,13 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
 
 ## Unreleased
 
+### M4b Web access
+
+- Certificates from Let's Encrypt: `adad` issues and renews the listener's certificate through
+  the DNS-01 challenge, with a DNS token file the owner chooses on the desktop. Challenge records
+  are cleaned up even after a crash, and a failed renewal is shown to the owner on the desktop and
+  in the browser, whose background reads never extend an idle session (#180).
+
 ## 0.1.0 (2026-12-01), developer preview
 
 The first tagged version, built and run from source (`README.md`, Building). There is no
