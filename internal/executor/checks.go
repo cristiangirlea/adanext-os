@@ -79,6 +79,10 @@ func (e *Executor) checkEnvironment(extra []string) []string {
 // and starting the check; nil outside tests.
 var beforeCheckStart func(workdir string)
 
+// afterCheckStart is a test seam between the check's start and its
+// supervision, which on Windows resumes it; nil outside tests.
+var afterCheckStart func(workdir string)
+
 func newRunID(prefix string) string {
 	var b [10]byte
 	_, _ = rand.Read(b[:])
@@ -454,8 +458,9 @@ func (e *Executor) runSingleCheck(ctx context.Context, a store.Attempt, active *
 		return refuse("prepare check worktree: %v", err)
 	}
 
-	// Held until the check has started, so the directory it starts in is the
-	// one checked here; closed before the worktree's removal in any case.
+	// Held until the check ends: on Windows the check, created suspended, opens
+	// its directory only once resumed. The deferred close runs before the
+	// deferred removal of the worktree.
 	held, err := source.HoldWorkdirNoFollow(wt, def.Workdir)
 	if err != nil {
 		return refuse("resolve check workdir: %v", err)
@@ -504,12 +509,13 @@ func (e *Executor) runSingleCheck(ctx context.Context, a store.Attempt, active *
 		return refuse("resolve check workdir: %v", err)
 	}
 	start := time.Now()
-	err = cmd.Start()
-	_ = held.Close()
-	if err != nil {
+	if err := cmd.Start(); err != nil {
 		_ = outWriter.Close()
 		_ = outReader.Close()
 		return refuse("start check: %v", err)
+	}
+	if afterCheckStart != nil {
+		afterCheckStart(held.Path())
 	}
 	if err := supervisor.started(cmd); err != nil {
 		_ = cmd.Process.Kill()

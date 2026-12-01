@@ -12,6 +12,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// procSelfFD names a descriptor of this process; tests point it elsewhere.
+var procSelfFD = "/proc/self/fd/"
+
 // holdDirsNoFollow opens root and each of parts below it relative to its
 // parent's descriptor with O_NOFOLLOW, refusing a link, and keeps them all open.
 func holdDirsNoFollow(root string, parts []string, rel string) ([]*os.File, error) {
@@ -48,9 +51,13 @@ func (h *HeldWorkdir) StartDir() (string, error) {
 	if runtime.GOOS == "linux" {
 		// Go's forkAndExecInChild changes directory before it rearranges or closes
 		// descriptors, so the child resolves its own copy of the held descriptor.
-		dir := "/proc/self/fd/" + strconv.Itoa(int(leaf.Fd()))
-		if info, err := os.Stat(dir); err != nil || !os.SameFile(info, held) {
-			return "", fmt.Errorf("check workdir: cannot name the held directory through /proc (is /proc mounted?): %v", err)
+		dir := procSelfFD + strconv.Itoa(int(leaf.Fd()))
+		info, err := os.Stat(dir)
+		if err != nil {
+			return "", fmt.Errorf("check workdir: cannot name the held directory through /proc (is /proc mounted?): %w", err)
+		}
+		if !os.SameFile(info, held) {
+			return "", fmt.Errorf("check workdir: %s is not the held directory", dir)
 		}
 		return dir, nil
 	}

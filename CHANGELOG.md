@@ -14,6 +14,10 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   are cleaned up even after a crash, and a failed renewal is shown to the owner on the desktop and
   in the browser, whose background reads never extend an idle session (#181).
 
+### Fixes and hardening
+
+- A check starts only in the working directory that was checked: a directory renamed or replaced before the check runs is never used (#PR167).
+
 ## 0.1.0 (2026-12-01), developer preview
 
 The first tagged version, built and run from source (`README.md`, Building). There is no
