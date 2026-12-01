@@ -99,6 +99,9 @@ type issuer struct {
 	foreign       *api.Notice // records at the challenge name no intent holds
 	foreignCheck  time.Time   // when the challenge name is listed again for them; zero when none
 	pending       *api.Notice // intents whose cleanup failed at least once
+	// cleanupHold keeps a tried intent off the timer in memory too, so a store that refuses writes
+	// cannot leave a past retry time that the loop would act on every second.
+	cleanupHold map[string]time.Time
 }
 
 // dnsSetting is dns.json: the zone the owner typed and when the token was installed.
@@ -544,11 +547,21 @@ func (i *issuer) nextWake() time.Time {
 			continue
 		}
 		t, err := time.Parse(time.RFC3339Nano, in.NextCleanupAt)
+		if held := i.heldUntil(in.ID); held.After(t) {
+			t, err = held, nil
+		}
 		if err == nil && (next.IsZero() || t.Before(next)) {
 			next = t
 		}
 	}
 	return next
+}
+
+// heldUntil is the in-memory time before which an intent's cleanup is not tried again.
+func (i *issuer) heldUntil(id string) time.Time {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.cleanupHold[id]
 }
 
 // issue runs one issuance and records its success or its failure.
@@ -800,7 +813,7 @@ func (i *issuer) cleanupDue(ctx context.Context) {
 	now := i.clock()
 	due := []store.ChallengeIntent{}
 	for _, in := range open {
-		if i.stranded(in) {
+		if i.stranded(in) || now.Before(i.heldUntil(in.ID)) {
 			continue
 		}
 		// One never tried, such as a host's that came back, is due at once.
@@ -811,6 +824,14 @@ func (i *issuer) cleanupDue(ctx context.Context) {
 	if len(due) == 0 {
 		return
 	}
+	i.mu.Lock()
+	if i.cleanupHold == nil {
+		i.cleanupHold = map[string]time.Time{}
+	}
+	for _, in := range due {
+		i.cleanupHold[in.ID] = now.Add(cleanupBackoff(in.CleanupAttempts))
+	}
+	i.mu.Unlock()
 	c, err := i.dnsClient()
 	if err != nil {
 		i.logf("challenge cleanup: %v", err)

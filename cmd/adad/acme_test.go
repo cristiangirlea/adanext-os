@@ -1167,6 +1167,44 @@ func TestAValidPairFromFilesOutranksAPendingRetry(t *testing.T) {
 	}
 }
 
+// refusingStore fails every write that moves an intent on, as a full disk would.
+type refusingStore struct{ intentStore }
+
+func (refusingStore) DeferChallengeCleanup(context.Context, string, time.Time) error {
+	return errors.New("disk full")
+}
+
+func (refusingStore) CloseChallengeIntent(context.Context, string, time.Time) error {
+	return errors.New("disk full")
+}
+
+func TestAStoreThatRefusesWritesDoesNotMakeCleanupRetryEverySecond(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	filesPair(t, f)
+	leftover(t, f, "stuck", "stuck-value", true)
+	f.dns.set(func(d *fakeDNS) { d.failDelete, d.failList = true, true })
+	f.i.store = refusingStore{f.store}
+	f.i.cleanupDue(bg)
+	before := f.dns.callCount()
+	if before == 0 {
+		t.Fatal("the cleanup was never tried")
+	}
+	next := f.i.nextWake()
+	if !next.After(f.clock.Now()) {
+		t.Fatalf("the next wake %s is not in the future", next)
+	}
+	f.i.cleanupDue(bg)
+	if f.dns.callCount() != before {
+		t.Fatalf("tried again at once: %d more calls", f.dns.callCount()-before)
+	}
+	f.clock.Advance(next.Sub(f.clock.Now()))
+	f.i.cleanupDue(bg)
+	if f.dns.callCount() == before {
+		t.Fatal("not tried again once its time came")
+	}
+}
+
 func TestAFailedForeignRecheckWaitsAnHourBeforeListingAgain(t *testing.T) {
 	f := newACMEFixture(t)
 	f.installToken(t)
