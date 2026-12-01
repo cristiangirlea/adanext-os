@@ -2390,10 +2390,12 @@ Evidence, left for the supervisor:
     the backoff and the failure's notice.
   - **Notices** have a kind, a time, the failed step, the next retry and a message:
     - `renewal_failed`, from the failure until the next success, or until a valid pair that is
-      not yet due is installed from files, which also clears the stored failure but keeps the
-      backoff level;
+      not yet due is installed from files, which also clears the stored failure (a
+      `token_refused` one too, so a broken token shows again at renewal) but keeps the backoff
+      level;
     - `expiry_warning`, from 14 days before expiry;
-    - `cleanup_pending`, while an intent stays open;
+    - `cleanup_pending`, while an intent stays open. A tried intent is also held off in memory
+      until its next retry, so a store that refuses writes cannot make cleanup repeat every second;
     - `foreign_record`, a TXT value no intent holds. The challenge name is listed at start and
       again hourly while one is noted, so the notice survives a restart and clears once the
       record is gone;
