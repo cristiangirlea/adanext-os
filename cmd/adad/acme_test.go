@@ -534,11 +534,20 @@ func runLoop(t *testing.T, f *acmeFixture) *fakeTimers {
 	timers := newFakeTimers(f.clock)
 	f.i.after = timers.after
 	f.installToken(t)
+	// The install's wake would start a second pass after the first issuance, arming a fresh wait
+	// after the test's advance; the loop's own first pass issues anyway.
+	select {
+	case <-f.i.kick:
+	default:
+	}
 	ctx, cancel := context.WithCancel(bg)
 	done := make(chan struct{})
 	go func() { defer close(done); f.i.loop(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
-	waitFor(t, func() bool { return f.acme.orderCount() == 1 && timers.waiting() >= 1 })
+	// Parked after the first issuance: it succeeded and its next wait is armed.
+	waitFor(t, func() bool {
+		return f.acme.orderCount() == 1 && f.l.Status().Issuance.LastSuccess != "" && timers.waiting() >= 1
+	})
 	return timers
 }
 
