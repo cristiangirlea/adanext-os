@@ -370,6 +370,18 @@ func (f *fakeDNS) add(value string) string {
 	return id
 }
 
+// sawCreate says whether a create call reached the provider.
+func (f *fakeDNS) sawCreate() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "POST ") {
+			return true
+		}
+	}
+	return false
+}
+
 func (f *fakeDNS) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
