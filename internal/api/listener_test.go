@@ -19,14 +19,24 @@ type fakeListener struct {
 	err       error
 	settings  []ListenerSetting
 	installed [][2]string
-	tokens    [][2]string // each token install's path and zone id
-	removed   int         // the token removals
+	tokens    [][2]string   // each token install's path and zone id
+	removed   int           // the token removals
+	held      chan struct{} // while open, Status waits, as on a listener whose lock is held
 }
 
 func (l *fakeListener) Status() ListenerStatus {
+	if l.held != nil {
+		<-l.held
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.status
+}
+
+func (l *fakeListener) Notices() []Notice {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.status.Issuance.Notices
 }
 
 func (l *fakeListener) Configure(_ context.Context, s ListenerSetting) (ListenerStatus, error) {

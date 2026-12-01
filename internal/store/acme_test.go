@@ -9,7 +9,7 @@ import (
 func TestAChallengeIntentIsRecordedOpenThenGetsItsRecordIDAndClosesOnce(t *testing.T) {
 	s := openTestStore(t)
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	in := ChallengeIntent{ID: "i1", Host: "home.adanext.si", RecordName: "_acme-challenge.home.adanext.si", TXTValue: "value-1", OrderURL: "https://acme.test/order/1"}
+	in := ChallengeIntent{ID: "i1", Host: "home.adanext.si", ZoneID: "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a", RecordName: "_acme-challenge.home.adanext.si", TXTValue: "value-1", OrderURL: "https://acme.test/order/1"}
 	if err := s.OpenChallengeIntent(ctx, in, at); err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestAChallengeIntentIsRecordedOpenThenGetsItsRecordIDAndClosesOnce(t *testi
 		t.Fatalf("open intents = %+v, %v", open, err)
 	}
 	got := open[0]
-	if got.ID != "i1" || got.State != "open" || got.RecordID != "" || got.TXTValue != "value-1" || got.OrderURL != in.OrderURL || got.RecordName != in.RecordName || got.Host != in.Host || got.CleanupAttempts != 0 || got.CreatedAt != stamp(at) || got.ClosedAt != "" || got.NextCleanupAt != "" {
+	if got.ZoneID != in.ZoneID || got.ID != "i1" || got.State != "open" || got.RecordID != "" || got.TXTValue != "value-1" || got.OrderURL != in.OrderURL || got.RecordName != in.RecordName || got.Host != in.Host || got.CleanupAttempts != 0 || got.CreatedAt != stamp(at) || got.ClosedAt != "" || got.NextCleanupAt != "" {
 		t.Fatalf("intent = %+v", got)
 	}
 	if err := s.SetChallengeRecord(ctx, "i1", "rec-1"); err != nil {
@@ -58,7 +58,7 @@ func TestAChallengeIntentIsRecordedOpenThenGetsItsRecordIDAndClosesOnce(t *testi
 
 func TestTheIntentTableRefusesAnUnknownState(t *testing.T) {
 	s := openTestStore(t)
-	if _, err := s.db.Exec("INSERT INTO acme_challenge_intents(id,host,record_name,txt_value,order_url,state,created_at,cleanup_attempts) VALUES('x','h','n','v','o','pending','now',0)"); err == nil {
+	if _, err := s.db.Exec("INSERT INTO acme_challenge_intents(id,host,zone_id,record_name,txt_value,order_url,state,created_at,cleanup_attempts) VALUES('x','h','z','n','v','o','pending','now',0)"); err == nil {
 		t.Fatal("an unknown state was stored")
 	}
 }

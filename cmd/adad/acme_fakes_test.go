@@ -318,6 +318,7 @@ type fakeDNS struct {
 	redirect   bool // every call is answered 307 to another path on this host
 	hang       bool // every call waits until the client gives up
 	hangCreate bool // a create makes the record, then waits until the client gives up
+	plain404   bool // a delete is answered 404 without the provider's record-missing code
 	hanging    int  // the calls waiting now
 	redirected int  // the calls that reached the redirect's target
 }
@@ -470,6 +471,10 @@ func (f *fakeDNS) serve(w http.ResponseWriter, r *http.Request) {
 		f.ok(w, map[string]string{"id": id, "type": "TXT", "name": f.name(), "content": body.Content})
 	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, prefix+"/") && len(r.URL.Query()) == 0:
 		id := strings.TrimPrefix(r.URL.Path, prefix+"/")
+		if f.plain404 {
+			f.fail(w, r, 404)
+			return
+		}
 		if f.failDelete {
 			f.fail(w, r, 500)
 			return

@@ -915,7 +915,7 @@ func (n *network) account(w http.ResponseWriter, r *http.Request) {
 	}
 	notices := []Notice{}
 	if n.h.isOwner(a.ID) && n.h.exec.Listener != nil {
-		notices = append(notices, n.h.exec.Listener.Status().Issuance.Notices...)
+		notices = append(notices, n.h.exec.Listener.Notices()...)
 	}
 	writeJSON(w, 200, accountWithNotices{n.self(a), notices})
 }

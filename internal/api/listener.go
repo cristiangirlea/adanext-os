@@ -78,6 +78,8 @@ type ListenerControl interface {
 	// InstallDNSToken copies the token file at path into adad's configuration with the zone id.
 	InstallDNSToken(ctx context.Context, path, zoneID string) (ListenerStatus, error)
 	RemoveDNSToken(ctx context.Context) (ListenerStatus, error)
+	// Notices are the issuance's notices, read without waiting on the listener's own changes.
+	Notices() []Notice
 }
 
 // ListenerError is a refused setting or certificate: Code is the API's error code and Message a

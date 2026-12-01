@@ -227,7 +227,7 @@ func TestTheChallengeRecordIsDeletedAfterASuccessAndAfterAFailedValidation(t *te
 func leftover(t *testing.T, f *acmeFixture, id, value string, withRecordID bool) {
 	t.Helper()
 	recordID := f.dns.add(value)
-	if err := f.store.OpenChallengeIntent(bg, store.ChallengeIntent{ID: id, Host: testHost, RecordName: f.dns.name(), TXTValue: value, OrderURL: f.acme.srv.URL + "/order/9"}, testNow.Add(-time.Hour)); err != nil {
+	if err := f.store.OpenChallengeIntent(bg, store.ChallengeIntent{ID: id, Host: testHost, ZoneID: f.dns.zone, RecordName: f.dns.name(), TXTValue: value, OrderURL: f.acme.srv.URL + "/order/9"}, testNow.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if withRecordID {
@@ -591,7 +591,7 @@ func TestAnIntentForAnotherHostIsLeftOpenWithoutCallsAndNamedForTheOwner(t *test
 	f := newACMEFixture(t)
 	f.installToken(t)
 	old := "_acme-challenge.old.adanext.si"
-	if err := f.store.OpenChallengeIntent(bg, store.ChallengeIntent{ID: "old", Host: "old.adanext.si", RecordName: old, TXTValue: "old-value", OrderURL: "o"}, testNow.Add(-time.Hour)); err != nil {
+	if err := f.store.OpenChallengeIntent(bg, store.ChallengeIntent{ID: "old", Host: "old.adanext.si", ZoneID: f.dns.zone, RecordName: old, TXTValue: "old-value", OrderURL: "o"}, testNow.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	f.restart(t)
@@ -1069,5 +1069,119 @@ func TestACreateCallThatHangsPastTheDeadlineLeavesNoRecordAndNoIntent(t *testing
 	}
 	if v := f.dns.values(f.dns.name()); len(v) != 0 || len(f.openIntents(t)) != 0 {
 		t.Fatalf("records %v, intents %+v", v, f.openIntents(t))
+	}
+}
+
+// filesPair installs a valid pair from files, so no renewal is due for 60 days.
+func filesPair(t *testing.T, f *acmeFixture) {
+	t.Helper()
+	cert, key := f.ca.valid(t)
+	if _, err := f.l.InstallCertificate(bg, chosen(t, cert), chosen(t, key)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnIntentFromAnEarlierZoneIsLeftWithoutCallsAndCleanedWhenThatZoneReturns(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	filesPair(t, f)
+	leftover(t, f, "zoned", "zoned-value", false)
+	if _, err := f.l.InstallDNSToken(bg, chosen(t, []byte(f.dns.token)), strings.Repeat("0b", 16)); err != nil {
+		t.Fatal(err)
+	}
+	before := f.dns.callCount()
+	f.i.runDue(bg)
+	f.clock.Advance(2 * time.Hour)
+	f.i.runDue(bg)
+	if f.dns.callCount() != before {
+		t.Fatalf("%d calls in another zone", f.dns.callCount()-before)
+	}
+	open := f.openIntents(t)
+	if len(open) != 1 || open[0].CleanupAttempts != 0 || open[0].NextCleanupAt != "" {
+		t.Fatalf("intents %+v", open)
+	}
+	if p := f.notices("cleanup_pending"); len(p) != 1 || !strings.Contains(p[0].Message, f.dns.name()) || !strings.Contains(p[0].Message, "earlier zone") {
+		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
+	}
+	f.installToken(t)
+	f.i.runDue(bg)
+	if len(f.openIntents(t)) != 0 || len(f.dns.values(f.dns.name())) != 0 || len(f.notices("cleanup_pending")) != 0 {
+		t.Fatalf("after the zone returned: intents %+v, records %v", f.openIntents(t), f.dns.values(f.dns.name()))
+	}
+}
+
+func TestADeleteAnswered404WithoutTheRecordMissingCodeLeavesTheIntentOnItsBackoff(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	filesPair(t, f)
+	leftover(t, f, "kept", "kept-value", true)
+	f.dns.set(func(d *fakeDNS) { d.plain404 = true })
+	f.i.runDue(bg)
+	open := f.openIntents(t)
+	if len(open) != 1 || open[0].CleanupAttempts != 1 || open[0].NextCleanupAt != f.clock.Now().Add(time.Minute).Format(time.RFC3339Nano) {
+		t.Fatalf("intents %+v", open)
+	}
+}
+
+func TestTheForeignRecordNoticeSurvivesARestartAndClearsOnceTheRecordIsGone(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	filesPair(t, f)
+	id := f.dns.add("foreign-value")
+	f.restart(t)
+	f.i.reconcileAll(bg)
+	if n := f.notices("foreign_record"); len(n) != 1 || len(f.dns.values(f.dns.name())) != 1 {
+		t.Fatalf("after the restart: notices %+v, records %v", f.l.Status().Issuance.Notices, f.dns.values(f.dns.name()))
+	}
+	f.dns.set(func(d *fakeDNS) { delete(d.records, id) })
+	if next := f.i.runDue(bg); !next.Equal(f.clock.Now().Add(time.Hour)) {
+		t.Fatalf("the next listing is at %s", next)
+	}
+	f.clock.Advance(time.Hour)
+	f.i.runDue(bg)
+	if n := f.notices("foreign_record"); len(n) != 0 || f.acme.orderCount() != 0 {
+		t.Fatalf("notices %+v, %d orders", n, f.acme.orderCount())
+	}
+}
+
+func TestAValidPairFromFilesOutranksAPendingRetry(t *testing.T) {
+	f := newACMEFixture(t)
+	f.acme.set(func(a *fakeACME) { a.failOrder = true })
+	f.installToken(t)
+	f.i.runDue(bg)
+	if len(f.notices("renewal_failed")) != 1 {
+		t.Fatal("no failure")
+	}
+	filesPair(t, f)
+	if s := f.l.Status().Issuance; len(f.notices("renewal_failed")) != 0 || s.State != "idle" || s.NextRenewal != testNow.Add(60*24*time.Hour).Format(time.RFC3339) {
+		t.Fatalf("with a valid pair: %+v", s)
+	}
+	f.clock.Advance(time.Hour)
+	f.i.runDue(bg)
+	if countTries(f) != 1 {
+		t.Fatalf("%d tries: the pair was replaced at the retry", countTries(f))
+	}
+	data, err := readPrivate(filepath.Join(f.dir, "acme", "state.json"), maxSmallBytes)
+	if err != nil || !strings.Contains(string(data), `"backoff_seconds":3600`) {
+		t.Fatalf("state.json %s, %v", data, err)
+	}
+}
+
+func TestTheNoticesAreReadWithoutTheListenersLock(t *testing.T) {
+	f := newACMEFixture(t)
+	f.acme.set(func(a *fakeACME) { a.failOrder = true })
+	f.installToken(t)
+	f.i.runDue(bg)
+	f.l.mu.Lock()
+	defer f.l.mu.Unlock()
+	done := make(chan []api.Notice, 1)
+	go func() { done <- f.l.Notices() }()
+	select {
+	case n := <-done:
+		if len(n) != 1 || n[0].Kind != "renewal_failed" {
+			t.Fatalf("notices %+v", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the notices waited on the listener's lock")
 	}
 }

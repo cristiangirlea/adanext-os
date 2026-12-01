@@ -1,6 +1,7 @@
 CREATE TABLE acme_challenge_intents (
     id TEXT PRIMARY KEY NOT NULL,
     host TEXT NOT NULL,
+    zone_id TEXT NOT NULL,
     record_name TEXT NOT NULL,
     txt_value TEXT NOT NULL,
     order_url TEXT NOT NULL,

@@ -108,7 +108,7 @@ func (c *dnsClient) call(ctx context.Context, op, method, target string, body an
 	var reply dnsReply
 	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&reply)
 	if resp.StatusCode/100 != 2 || decodeErr != nil || !reply.Success {
-		e := &dnsError{op: op, status: resp.StatusCode, notFound: resp.StatusCode == http.StatusNotFound, detail: "the provider refused the call"}
+		e := &dnsError{op: op, status: resp.StatusCode, detail: "the provider refused the call"}
 		if len(reply.Errors) > 0 {
 			parts := []string{}
 			for _, m := range reply.Errors {

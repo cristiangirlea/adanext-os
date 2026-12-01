@@ -44,9 +44,10 @@ type webListener struct {
 	settingBad bool // the saved setting exists but could not be read
 	// startFailed is why the start could not even read the setting; nil once a save succeeds.
 	startFailed *api.ListenerError
-	acme        *issuer            // the certificate's issuance; nil without one
-	stopIssue   context.CancelFunc // ends the issuer's loop; nil while it does not run
-	issueDone   chan struct{}      // closed as the issuer's loop returns
+	acme        *issuer                                 // the certificate's issuance; nil without one
+	shownView   atomic.Pointer[api.ListenerCertificate] // l.shown, for reads that must not wait on mu
+	stopIssue   context.CancelFunc                      // ends the issuer's loop; nil while it does not run
+	issueDone   chan struct{}                           // closed as the issuer's loop returns
 }
 
 // useIssuer has i issue and renew the listener's certificate; call it before start.
@@ -246,6 +247,7 @@ func (l *webListener) installLocked(certPEM, keyPEM []byte) error {
 		// Only the pointer changes: open connections keep their pair, new handshakes get this one.
 		l.pair.Store(p)
 		l.shown = &p.info
+		l.shownView.Store(l.shown)
 	} else {
 		l.evaluateLocked()
 	}
@@ -291,6 +293,7 @@ func (l *webListener) evaluateLocked() {
 	p, shown, fail := l.pairs.load(l.setting.Name, l.clock())
 	l.pair.Store(p)
 	l.shown, l.failure = shown, fail
+	l.shownView.Store(shown)
 	s := l.setting
 	if l.acme != nil {
 		l.acme.setListener(s.Name, s.Address)
@@ -387,4 +390,13 @@ func (l *webListener) Close() {
 		stop()
 		<-done
 	}
+}
+
+// Notices are the issuance's notices, read without the listener's lock, which a reconfigure holds
+// while the old server stops.
+func (l *webListener) Notices() []api.Notice {
+	if l.acme == nil {
+		return []api.Notice{}
+	}
+	return l.acme.status(l.shownView.Load()).Notices
 }

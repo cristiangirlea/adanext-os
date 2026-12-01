@@ -118,3 +118,21 @@ func TestARequestWithoutThePollHeaderStillRefreshesTheSession(t *testing.T) {
 		t.Fatal("Ada-Poll: 0 withheld the refresh")
 	}
 }
+
+func TestAnOwnerPollIsAnsweredWhileTheListenersLockIsHeld(t *testing.T) {
+	notice := Notice{ID: "n1", Kind: "expiry_warning", At: "2026-12-01T10:00:00Z", Message: "The certificate expires soon."}
+	l := &fakeListener{status: ListenerStatus{Issuance: ListenerIssuance{Notices: []Notice{notice}}}, held: make(chan struct{})}
+	f := newWebFixture(t, testUI, func(e *Execution) { e.Listener = l })
+	owner := f.mustEnroll(t, f.newCode(t, "local"), newSoftKey(t))
+	defer close(l.held)
+	done := make(chan []Notice, 1)
+	go func() { done <- accountNotices(t, f.poll(t, owner)) }()
+	select {
+	case got := <-done:
+		if len(got) != 1 || got[0] != notice {
+			t.Fatalf("notices %+v", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the poll waited on the listener's lock")
+	}
+}

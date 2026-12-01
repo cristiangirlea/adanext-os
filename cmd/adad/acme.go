@@ -44,6 +44,7 @@ const (
 	expiryWarning   = 14 * 24 * time.Hour
 	cleanupFirst    = time.Minute
 	cleanupMax      = time.Hour
+	foreignRecheck  = time.Hour
 	minimumWait     = time.Second
 	maximumWait     = time.Hour // a timer stops while the host sleeps: the wall clock is reread at least this often
 	issuanceTimeout = 15 * time.Minute
@@ -96,6 +97,7 @@ type issuer struct {
 	state         acmeState
 	issuing       bool
 	foreign       *api.Notice // records at the challenge name no intent holds
+	foreignCheck  time.Time   // when the challenge name is listed again for them; zero when none
 	pending       *api.Notice // intents whose cleanup failed at least once
 }
 
@@ -271,6 +273,9 @@ func (i *issuer) dueLocked(now time.Time) (time.Time, bool) {
 	if !i.enabledLocked() {
 		return time.Time{}, false
 	}
+	if renewal, ok := i.coveredLocked(now); ok {
+		return renewal, true
+	}
 	if i.state.LastFailure != nil && i.state.NextTry != "" {
 		if next, err := time.Parse(time.RFC3339Nano, i.state.NextTry); err == nil {
 			return next, true
@@ -281,6 +286,17 @@ func (i *issuer) dueLocked(now time.Time) (time.Time, bool) {
 		return now, true
 	}
 	return renewalAt(p.leaf), true
+}
+
+// coveredLocked is the served pair's renewal time while that pair is valid for the name and not
+// yet due: a pending retry or failure does not outrank it.
+func (i *issuer) coveredLocked(now time.Time) (time.Time, bool) {
+	p := i.served()
+	if p == nil || p.check(i.name, now) != nil {
+		return time.Time{}, false
+	}
+	renewal := renewalAt(p.leaf)
+	return renewal, now.Before(renewal)
 }
 
 // renewalAt is 30 days before expiry; for a lifetime under 60 days, that or half the lifetime,
@@ -327,7 +343,7 @@ func (i *issuer) status(certificate *api.ListenerCertificate) api.ListenerIssuan
 	due, enabled := i.dueLocked(now)
 	if enabled {
 		out.Enabled, out.State, out.NextRenewal = true, "idle", shown(due)
-		if i.state.LastFailure != nil {
+		if _, covered := i.coveredLocked(now); i.state.LastFailure != nil && !covered {
 			out.State = "failed"
 		}
 		if i.issuing {
@@ -340,7 +356,8 @@ func (i *issuer) status(certificate *api.ListenerCertificate) api.ListenerIssuan
 
 func (i *issuer) noticesLocked(now time.Time, certificate *api.ListenerCertificate, due time.Time, enabled bool) []api.Notice {
 	out := []api.Notice{}
-	if f := i.state.LastFailure; f != nil {
+	if _, covered := i.coveredLocked(now); i.state.LastFailure != nil && !covered {
+		f := i.state.LastFailure
 		kind := "renewal_failed"
 		if f.Step == "token" {
 			kind = "token_refused"
@@ -495,6 +512,8 @@ func (i *issuer) runDue(ctx context.Context) time.Time {
 	// The notices follow the name as it is now.
 	i.refreshPending(ctx)
 	i.cleanupDue(ctx)
+	i.recheckForeign(ctx)
+	i.dropCoveredFailure()
 	now := i.clock()
 	i.mu.Lock()
 	due, ok := i.dueLocked(now)
@@ -509,10 +528,13 @@ func (i *issuer) nextWake() time.Time {
 	now := i.clock()
 	i.mu.Lock()
 	next, ok := i.dueLocked(now)
-	i.mu.Unlock()
 	if !ok {
 		next = time.Time{}
 	}
+	if check := i.foreignCheck; !check.IsZero() && (next.IsZero() || check.Before(next)) {
+		next = check
+	}
+	i.mu.Unlock()
 	open, err := i.store.OpenChallengeIntents(context.Background())
 	if err != nil {
 		return next
@@ -668,7 +690,7 @@ func (i *issuer) challenge(stop, ctx context.Context, ac *acme.Client, c *dnsCli
 	if _, err := rand.Read(raw); err != nil {
 		return "dns_create", err
 	}
-	in := store.ChallengeIntent{ID: hex.EncodeToString(raw), Host: c.host, RecordName: c.recordName(), TXTValue: value, OrderURL: orderURL}
+	in := store.ChallengeIntent{ID: hex.EncodeToString(raw), Host: c.host, ZoneID: c.zone, RecordName: c.recordName(), TXTValue: value, OrderURL: orderURL}
 	if err := i.store.OpenChallengeIntent(ctx, in, i.clock()); err != nil {
 		return "dns_create", err
 	}
@@ -723,7 +745,7 @@ func (i *issuer) propagate(ctx context.Context, name, value string) error {
 // cleanup deletes an intent's record, by its id when it has one, else by its value, and closes
 // the intent once the deletion is confirmed; otherwise its cleanup is retried later.
 func (i *issuer) cleanup(ctx context.Context, c *dnsClient, in store.ChallengeIntent) {
-	if in.RecordName != c.recordName() {
+	if !c.owns(in) {
 		i.refreshPending(context.WithoutCancel(ctx))
 		return
 	}
@@ -743,6 +765,17 @@ func (i *issuer) cleanup(ctx context.Context, c *dnsClient, in store.ChallengeIn
 		i.logf("deleting the challenge record: %v", err)
 	}
 	i.reconcile(ctx, c, []store.ChallengeIntent{in}, false)
+}
+
+// dropCoveredFailure forgets a failure a valid pair, installed since, has made moot; the backoff
+// level stays for the next failure.
+func (i *issuer) dropCoveredFailure() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if _, covered := i.coveredLocked(i.clock()); covered && i.state.LastFailure != nil {
+		i.state.LastFailure, i.state.NextTry = nil, ""
+		i.saveStateLocked()
+	}
 }
 
 // cleanupAfter is a challenge's own cleanup: an issuance that ran out of time still deletes its
@@ -800,10 +833,25 @@ func (i *issuer) cleanupDue(ctx context.Context) {
 
 // stranded reports whether an intent's record is not the current host's challenge record: the
 // client may not touch it, so nothing is tried until that host name comes back.
-func (i *issuer) stranded(in store.ChallengeIntent) bool {
+func (i *issuer) stranded(in store.ChallengeIntent) bool { return i.strandedBy(in) != "" }
+
+// strandedBy is why an intent cannot be cleaned now: "host" when its record is another host
+// name's, "zone" when it was made in another zone than the installed one, else "".
+func (i *issuer) strandedBy(in store.ChallengeIntent) string {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	return in.RecordName != "_acme-challenge."+i.name
+	if in.RecordName != "_acme-challenge."+i.name {
+		return "host"
+	}
+	if i.dns != nil && in.ZoneID != i.dns.ZoneID {
+		return "zone"
+	}
+	return ""
+}
+
+// owns reports whether the client is for the intent's own record and zone.
+func (c *dnsClient) owns(in store.ChallengeIntent) bool {
+	return in.RecordName == c.recordName() && in.ZoneID == c.zone
 }
 
 // reconcileAll is the start's reconciliation of every open intent.
@@ -814,11 +862,11 @@ func (i *issuer) reconcileAll(ctx context.Context) {
 		return
 	}
 	i.refreshPending(ctx)
-	if len(open) == 0 {
-		return
-	}
 	c, err := i.dnsClient()
 	if err != nil {
+		if len(open) == 0 {
+			return
+		}
 		// On the cleanup timer, so they are tried again without a restart.
 		i.logf("challenge reconciliation: %v", err)
 		for _, in := range open {
@@ -829,7 +877,27 @@ func (i *issuer) reconcileAll(ctx context.Context) {
 		i.refreshPending(ctx)
 		return
 	}
-	i.reconcile(ctx, c, open, false)
+	// The challenge name is listed even with no intent open, so a foreign record is noticed.
+	i.reconcile(ctx, c, open, true)
+}
+
+// recheckForeign lists the challenge name again while a foreign record is noted, so the notice
+// clears once the owner removes it; nothing is deleted that no intent holds.
+func (i *issuer) recheckForeign(ctx context.Context) {
+	i.mu.Lock()
+	due := !i.foreignCheck.IsZero() && !i.clock().Before(i.foreignCheck)
+	i.mu.Unlock()
+	if !due {
+		return
+	}
+	c, err := i.dnsClient()
+	if err != nil {
+		i.mu.Lock()
+		i.foreignCheck = i.clock().Add(foreignRecheck)
+		i.mu.Unlock()
+		return
+	}
+	i.reconcile(ctx, c, nil, true)
 }
 
 // reconcile lists the challenge name of each intent given (and the client's own when always is
@@ -845,7 +913,7 @@ func (i *issuer) reconcile(ctx context.Context, c *dnsClient, intents []store.Ch
 	}
 	own := []store.ChallengeIntent{}
 	for _, in := range intents {
-		if in.RecordName == c.recordName() {
+		if c.owns(in) {
 			own = append(own, in)
 		}
 	}
@@ -912,9 +980,10 @@ func (i *issuer) setForeign(name string, count int) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if count == 0 {
-		i.foreign = nil
+		i.foreign, i.foreignCheck = nil, time.Time{}
 		return
 	}
+	i.foreignCheck = i.clock().Add(foreignRecheck)
 	if i.foreign == nil {
 		now := i.clock()
 		i.foreign = &api.Notice{ID: "foreign_record-" + noticeID(stamp(now)), Kind: "foreign_record", At: shown(now), Step: "cleanup"}
@@ -930,11 +999,15 @@ func (i *issuer) refreshPending(ctx context.Context) {
 	}
 	var first, next time.Time
 	count := 0
-	others := []string{}
+	others, earlier := []string{}, []string{}
 	for _, in := range open {
-		if i.stranded(in) {
-			if !slices.Contains(others, in.RecordName) {
-				others = append(others, in.RecordName)
+		if why := i.strandedBy(in); why != "" {
+			list := &others
+			if why == "zone" {
+				list = &earlier
+			}
+			if !slices.Contains(*list, in.RecordName) {
+				*list = append(*list, in.RecordName)
 			}
 			created, _ := time.Parse(time.RFC3339Nano, in.CreatedAt)
 			if first.IsZero() || created.Before(first) {
@@ -956,7 +1029,7 @@ func (i *issuer) refreshPending(ctx context.Context) {
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if count == 0 && len(others) == 0 {
+	if count == 0 && len(others) == 0 && len(earlier) == 0 {
 		i.pending = nil
 		return
 	}
@@ -966,6 +1039,9 @@ func (i *issuer) refreshPending(ctx context.Context) {
 	}
 	if len(others) > 0 {
 		parts = append(parts, fmt.Sprintf("The TXT record(s) at %s belong to a host name this listener no longer has; delete them at the DNS provider. adad closes them by itself if that host name comes back.", strings.Join(others, ", ")))
+	}
+	if len(earlier) > 0 {
+		parts = append(parts, fmt.Sprintf("The TXT record(s) at %s are in an earlier zone than the one now installed; delete them there at the DNS provider. adad closes them by itself if that zone comes back.", strings.Join(earlier, ", ")))
 	}
 	n := &api.Notice{ID: "cleanup_pending-" + noticeID(stamp(first)), Kind: "cleanup_pending", At: shown(first), Step: "cleanup", Message: strings.Join(parts, " ")}
 	if !next.IsZero() {
