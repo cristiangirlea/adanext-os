@@ -535,8 +535,9 @@ then builds a fixture repository in a scratch directory (`sum.js` with a failing
 creates the task with a fixed objective, the backend from `ADANEXT_LIVE_BACKEND` (codex by
 default), mode auto, a 5 minute time limit and, for claude, a 5 turn limit, and the test as the
 task's check; then Ready, Start, the review, the check, the changes and Accept. Each of the eight
-screenshots is kept only when the page held no e-mail-shaped text, home directory or user name
-both before and after it was taken, read from its text, its form values and its title,
+screenshots is kept only when the page held no e-mail-shaped text (since 2026-12-01 apart from
+the providers' no-reply addresses and a single-label domain on the reserved `.invalid`, `.example`
+and `.test` names), home directory or user name both before and after it was taken, read from its text, its form values and its title,
 placeholder and aria-label attributes; Playwright's own screenshots, traces and videos are off.
 The fixture's git runs without the global and system git configuration. The results folder holds
 the screenshots and `results.json`: backend, CLI version, the preflight's outcome, masked status,
@@ -567,30 +568,37 @@ case); the script and the spec refuse it otherwise, before anything is built or 
 
 Evidence, left for the supervisor:
 
-- Windows, 2026-12-01: passed, from `cd62f26` (on `main` `0e4af1e`), on the owner's PC with the
-  pinned engine built by `scripts/build-engine.sh` (SHA-256 `ef5cf78d…`, the pin's
-  `windows/amd64`):
+- Windows, 2026-12-01: passed, from `eb466b9` with a clean tree (on `main` `0e4af1e`), on the
+  owner's PC with the pinned engine built by `scripts/build-engine.sh` (SHA-256 `ef5cf78d…`, the
+  pin's `windows/amd64`):
 
   ```bash
-  ADANEXT_LIVE=1 ADANEXT_LIVE_BACKEND=claude ADANEXT_ENGINE=.engine/hrn.exe     ADANEXT_LIVE_SCRATCH=E:/ada-live bash scripts/live-demo.sh
+  ADANEXT_LIVE=1 ADANEXT_LIVE_BACKEND=claude ADANEXT_ENGINE=.engine/hrn.exe \
+    ADANEXT_LIVE_SCRATCH=E:/ada-live bash scripts/live-demo.sh
   ```
 
   Preflight passed: claude 2.1.329, signed in through a claude.ai plan (no API key), no
-  `apiKeyHelper` and no key in `env`, managed settings included. hrn run `20261201-181244-6cd81e`,
-  12 seconds, attempt `ended_ok`; the check `tests` failed on the baseline and passed on the
-  agent's change; one file changed (`sum.js`); accepted commit `60ce8eae`; Playwright `1 passed`.
+  `apiKeyHelper` and no key in `env`, managed settings included. hrn run `20261201-182240-365885`,
+  14 seconds, attempt `ended_ok`; the check `tests` failed on the baseline and passed on the
+  agent's change; one file changed (`sum.js`); accepted commit `bd423509`; Playwright `1 passed`.
   The eight screenshots and `results.json` are in `docs/evidence/m4.5-windows/`, each screenshot
   also looked at by hand: no e-mail address, name, home path or account detail (the checks screen
   names environment variables, never their values).
-  Two earlier runs that day failed and led to `cd62f26`. In the first, the agent tried to commit
-  with its CLI's default co-author trailer; auto mode refused the command, but the trailer's
-  provider no-reply address was in the run's activity, and the screenshot guard refused the
-  review screen. The guard now passes the providers' no-reply addresses and the reserved
-  `.invalid`, `.example` and `.test` domains, and still counts every other address. In the second,
-  the agent fixed the file on its third turn, then spent the 5-turn limit on test and commit
-  commands that auto mode refuses, and the attempt failed at the turn limit. The demonstration's
-  objective now tells the agent to edit only, since Ada runs the check and commits the change; the
-  limit stays 5.
+
+  Two earlier runs that day failed and led to `cd62f26` and `eb466b9`. In the first, the agent
+  tried to commit with its CLI's default co-author trailer; auto mode refused the command, but the
+  trailer's provider no-reply address was in the run's activity, and the screenshot guard refused
+  the review screen. The guard now passes the providers' no-reply addresses and a single-label
+  domain on the reserved `.invalid`, `.example` and `.test` names, and still counts every other
+  address, a real one with a reserved name stuck to its end included. In the second, the agent
+  fixed the file on its third turn, then spent the 5-turn limit on test and commit commands that
+  auto mode refuses, and the attempt failed at the turn limit. The demonstration's objective now
+  tells the agent to edit only, since Ada runs the check and commits the change; the limit stays
+  5 (#187 asks the same of every task). A run between those commits passed from the uncommitted
+  tree; this record is the rerun from the commit. The screenshots of a later run are looked at by
+  hand before they are committed: an agent's refused commit command can show its provider's
+  no-reply trailer in the activity, which is the agent's output, not attribution. The UI defects
+  the screenshots show are #186.
 - Ubuntu (owner action 13): not yet run.
 - Playwright flow: green on the pull request's ubuntu-latest job (run 46677783859, 2026-12-01,
   `8dc93fd`, 13 passed under xvfb) and on the windows-latest job of the push to `main` (run
