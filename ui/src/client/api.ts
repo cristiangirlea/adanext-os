@@ -468,6 +468,29 @@ export interface ListenerStatus {
   message: string;
   // The installed pair, valid or not; null when none is installed.
   certificate: ListenerCertificate | null;
+  issuance: ListenerIssuance;
+}
+// A certificate notice (M4b.8): what failed or needs the owner, in plain words. step and
+// next_retry are "" when they don't apply.
+export type NoticeKind = "renewal_failed" | "expiry_warning" | "foreign_record" | "cleanup_pending" | "token_refused";
+export type NoticeStep = "" | "token" | "account" | "order" | "dns_create" | "propagation" | "validation" | "finalize" | "install" | "cleanup";
+export interface Notice {
+  id: string;
+  kind: NoticeKind;
+  at: string;
+  step: NoticeStep;
+  next_retry: string;
+  message: string;
+}
+// The certificate's issuance over DNS. The token itself never leaves adad; times are "" while unset.
+export interface ListenerIssuance {
+  enabled: boolean;
+  zone_id: string;
+  token_installed_at: string;
+  state: "off" | "idle" | "issuing" | "failed";
+  last_success: string;
+  next_renewal: string;
+  notices: Notice[];
 }
 export interface ListenerSetting {
   enabled: boolean;
@@ -493,6 +516,8 @@ export interface SignedInAccount {
   name: string;
   owner: boolean;
   password_allowed: boolean;
+  // GET /v1/account only: the coordinator's notices for its owner, [] for anyone else.
+  notices?: Notice[];
 }
 // One of the signed-in account's own sessions; current is the one this browser holds.
 export interface OwnSession {
@@ -673,11 +698,16 @@ export interface AdaClient {
   setListener(setting: ListenerSetting): Promise<ListenerStatus>;
   // Opens the desktop's two file dialogs, certificate then key; null when the owner cancelled one.
   installListenerCertificate(): Promise<ListenerStatus | null>;
+  // Opens the desktop's token file dialog and installs the token for zoneId; null when cancelled.
+  installDnsToken(zoneId: string): Promise<ListenerStatus | null>;
+  removeDnsToken(): Promise<ListenerStatus>;
   // Which shell this is; the browser offers no owner-channel or desktop-only control.
   readonly channel: Channel;
   projects(): Promise<ProjectSummary[]>;
   // The network channel's own routes: the desktop answers them with network_only.
   account(): Promise<SignedInAccount>;
+  // The same read for the background poll: it leaves the session's idle time alone.
+  pollAccount(): Promise<SignedInAccount>;
   ownSessions(): Promise<OwnSession[]>;
   revokeOwnSession(id: string): Promise<void>;
   ownCredentials(): Promise<OwnCredential[]>;
@@ -752,5 +782,7 @@ export interface BridgeApi {
   listener(): Promise<BridgeResult<ListenerStatus>>;
   setListener(setting: ListenerSetting): Promise<BridgeResult<ListenerStatus>>;
   installListenerCertificate(): Promise<BridgeResult<ListenerStatus | null>>;
+  installDnsToken(zoneId: string): Promise<BridgeResult<ListenerStatus | null>>;
+  removeDnsToken(): Promise<BridgeResult<ListenerStatus>>;
   listProjects(): Promise<BridgeResult<ProjectSummary[]>>;
 }

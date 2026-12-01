@@ -98,6 +98,8 @@ describe("the HTTPS adapter's requests", () => {
       https.listener(),
       https.setListener({ enabled: true, address: "a", name: "n" }),
       https.installListenerCertificate(),
+      https.installDnsToken("0123456789abcdef0123456789abcdef"),
+      https.removeDnsToken(),
       https.members("p1"),
       https.setMember("p1", "u2", "member"),
       https.removeMember("p1", "u2"),
@@ -123,6 +125,20 @@ describe("the HTTPS adapter's requests", () => {
     expect(ended).toBe(1);
   });
 
+  it("sends Ada-Poll: 1 on the account poll only, and hands back the account's notices", async () => {
+    const adad = new FakeAdad();
+    adad.signedIn = { id: "local", name: "owner", owner: true, password_allowed: false };
+    adad.accountNotices = [{ id: "n1", kind: "renewal_failed", at: "2026-12-01T08:00:00Z", step: "validation", next_retry: "2026-12-01T09:00:00Z", message: "validation failed" }];
+    const https = client(adad);
+    expect((await https.account()).notices).toEqual(adad.accountNotices);
+    expect((await https.pollAccount()).notices).toEqual(adad.accountNotices);
+    const [plain, poll] = adad.requests;
+    expect(plain).toMatchObject({ method: "GET", url: "/v1/account" });
+    expect(plain!.headers["ada-poll"]).toBeUndefined();
+    expect(poll).toMatchObject({ method: "GET", url: "/v1/account" });
+    expect(poll!.headers["ada-poll"]).toBe("1");
+  });
+
   it("reads a check log as text with adad's truncation mark", async () => {
     const https = createHttpsClient({ fetch: async () => new Response("line 1\n", { status: 200, headers: { "X-Ada-Truncated": "true" } }) });
     expect(await https.checkLog("t1", "c1")).toEqual({ text: "line 1\n", truncated: true, partial: false });
@@ -133,7 +149,8 @@ describe("the HTTPS adapter's requests", () => {
     adad.signedIn = { id: "u1", name: "sam", owner: false, password_allowed: false };
     adad.ownSessionList = [{ id: "s2", created: "", last_used: "", address: "192.0.2.9", current: false }];
     const https = client(adad);
-    expect(await https.account()).toEqual(adad.signedIn);
+    // adad answers the notices to the owner account only; anyone else gets [].
+    expect(await https.account()).toEqual({ ...adad.signedIn, notices: [] });
     await https.revokeOwnSession("s2");
     await https.logout();
     await expect(https.account()).rejects.toMatchObject({ code: "unauthenticated", status: 401 });

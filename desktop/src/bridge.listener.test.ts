@@ -45,6 +45,13 @@ const serving = {
   certificate: { names: ["home.adanext.si"], not_before: "2026-11-01T00:00:00Z", not_after: "2027-02-01T00:00:00Z", sha256: "ab".repeat(32) },
 };
 
+const zone = "0123456789abcdef0123456789abcdef";
+const tokenFile = process.platform === "win32" ? `${dir}\\dns.txt` : `${dir}/dns.txt`;
+const issuing = {
+  ...serving,
+  issuance: { enabled: true, zone_id: zone, token_installed_at: "2026-12-01T09:00:00Z", state: "issuing", last_success: "", next_renewal: "", notices: [] },
+};
+
 function listenerAdad(seen: Seen, res: http.ServerResponse): void {
   const route = `${seen.method} ${seen.url}`;
   if (route === "GET /v1/listener") json(res, 200, off);
@@ -56,7 +63,12 @@ function listenerAdad(seen: Seen, res: http.ServerResponse): void {
     const body = JSON.parse(seen.body) as { key: string };
     if (body.key.endsWith("old.key")) json(res, 400, { error: "certificate_expired", message: "the certificate expired on 2026-01-01" });
     else json(res, 200, serving);
-  } else json(res, 404, { error: "not_found", message: "not found" });
+  } else if (route === "PUT /v1/listener/dns-token") {
+    const body = JSON.parse(seen.body) as { path: string };
+    if (body.path.endsWith("short.txt")) json(res, 400, { error: "token_invalid", message: "the token must be 20 to 200 letters, digits, dashes or underscores" });
+    else json(res, 200, issuing);
+  } else if (route === "DELETE /v1/listener/dns-token") json(res, 200, serving);
+  else json(res, 404, { error: "not_found", message: "not found" });
 }
 
 async function bridgeTo(answer: (seen: Seen, res: http.ServerResponse) => void, options: Partial<BridgeOptions> = {}): Promise<{ bridge: Bridge; seen: Seen[] }> {
@@ -172,6 +184,95 @@ describe("the listener methods through the bridge", () => {
     expect(await bridge.handle(event(), "installListenerCertificate", [{ path: certificate }])).toMatchObject({ ok: false, error: { code: "path_refused" } });
     expect(opened).toBe(0);
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe("the DNS token through the bridge", () => {
+  it("takes the token's path from main's dialog, sends it with the zone to adad and hands the renderer only the status", async () => {
+    const asked: number[] = [];
+    const { bridge, seen } = await bridgeTo(listenerAdad, {
+      chooseDnsToken: async (e) => {
+        asked.push(e.sender.id);
+        return tokenFile;
+      },
+    });
+    const result = await bridge.handle(event(4), "installDnsToken", [zone]);
+    expect(result).toEqual({ ok: true, value: issuing });
+    expect(JSON.stringify(result)).not.toContain("certs");
+    expect(JSON.stringify(result)).not.toContain("dns.txt");
+    expect(asked).toEqual([4]);
+    expect(seen.map((s) => [s.method, s.url, s.body])).toEqual([["PUT", "/v1/listener/dns-token", JSON.stringify({ path: tokenFile, zone_id: zone })]]);
+    expect(seen[0]!.headers["idempotency-key"]).toBeUndefined();
+  });
+
+  it("answers a cancelled dialog with null and asks adad nothing", async () => {
+    const { bridge, seen } = await bridgeTo(listenerAdad, { chooseDnsToken: async () => null });
+    expect(await bridge.handle(event(), "installDnsToken", [zone])).toEqual({ ok: true, value: null });
+    expect(seen).toHaveLength(0);
+  });
+
+  it("hands back a refused token with adad's code and message, without its path", async () => {
+    const short = process.platform === "win32" ? `${dir}\\short.txt` : `${dir}/short.txt`;
+    const { bridge } = await bridgeTo(listenerAdad, { chooseDnsToken: async () => short });
+    const result = await bridge.handle(event(), "installDnsToken", [zone]);
+    expect(result).toEqual({ ok: false, error: { code: "token_invalid", status: 400, message: "the token must be 20 to 200 letters, digits, dashes or underscores" } });
+    expect(JSON.stringify(result)).not.toContain("short.txt");
+  });
+
+  it("refuses a malformed zone id before the dialog opens or adad is asked", async () => {
+    let opened = 0;
+    const { bridge, seen } = await bridgeTo(listenerAdad, {
+      chooseDnsToken: async () => {
+        opened++;
+        return tokenFile;
+      },
+    });
+    const calls: unknown[][] = [
+      [],
+      [zone, zone],
+      [""],
+      [zone.slice(1)],
+      [`${zone}0`],
+      ["g123456789abcdef0123456789abcdef"],
+      [` ${zone.slice(1)}`],
+      [`${zone.slice(0, 31)}\n`],
+      ["../../../../etc/passwd0000000000"],
+      [42],
+      [null],
+      [{ zone_id: zone }],
+      [[zone]],
+    ];
+    for (const args of calls) {
+      expect(await bridge.handle(event(), "installDnsToken", args), JSON.stringify(args)).toMatchObject({ ok: false, error: { code: "malformed_call" } });
+    }
+    expect(await bridge.handle(event(), "installDnsToken", [{ path: tokenFile, zone_id: zone }])).toMatchObject({ ok: false, error: { code: "path_refused" } });
+    expect(opened).toBe(0);
+    expect(seen).toHaveLength(0);
+  });
+
+  it("refuses a relative or remote path from the dialog, and a shell without one", async () => {
+    let answer: unknown = "dns.txt";
+    const { bridge, seen } = await bridgeTo(listenerAdad, { chooseDnsToken: async () => answer as string });
+    expect(await bridge.handle(event(), "installDnsToken", [zone])).toMatchObject({ ok: false, error: { code: "malformed_call" } });
+    answer = "";
+    expect(await bridge.handle(event(), "installDnsToken", [zone])).toMatchObject({ ok: false, error: { code: "malformed_call" } });
+    answer = { path: tokenFile };
+    expect(await bridge.handle(event(), "installDnsToken", [zone])).toMatchObject({ ok: false, error: { code: "malformed_call" } });
+    if (process.platform === "win32") {
+      answer = "\\\\server\\share\\dns.txt";
+      expect(await bridge.handle(event(), "installDnsToken", [zone])).toMatchObject({ ok: false, error: { code: "malformed_call" } });
+    }
+    expect(seen).toHaveLength(0);
+    const { bridge: bare, seen: none } = await bridgeTo(listenerAdad);
+    expect(await bare.handle(event(), "installDnsToken", [zone])).toMatchObject({ ok: false, error: { code: "malformed_call" } });
+    expect(none).toHaveLength(0);
+  });
+
+  it("removes the token with DELETE /v1/listener/dns-token and takes no argument", async () => {
+    const { bridge, seen } = await bridgeTo(listenerAdad);
+    expect(await bridge.handle(event(), "removeDnsToken", [])).toEqual({ ok: true, value: serving });
+    expect(await bridge.handle(event(), "removeDnsToken", [zone])).toMatchObject({ ok: false, error: { code: "malformed_call" } });
+    expect(seen.map((s) => [s.method, s.url, s.body])).toEqual([["DELETE", "/v1/listener/dns-token", ""]]);
   });
 });
 

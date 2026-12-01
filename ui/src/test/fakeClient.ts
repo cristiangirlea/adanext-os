@@ -23,6 +23,8 @@ import type {
   Finding,
   Inspection,
   ListenerCertificate,
+  ListenerIssuance,
+  Notice,
   ListenerSetting,
   ListenerStatus,
   Member,
@@ -74,6 +76,10 @@ export class FakeClient implements AdaClient {
   listenerStatus: ListenerStatus = listenerStatus({ enabled: false, address: "", name: "" }, null);
   // The pair the certificate dialogs choose; null as if the owner cancelled them.
   chosenCertificate: ListenerCertificate | null = makeCertificate();
+  // Whether the token dialog picks a file; false as if the owner cancelled it.
+  chosenToken = true;
+  // The owner account's notices GET /v1/account carries; anyone else gets [].
+  accountNotices: Notice[] = [];
 
   channel: Channel = "desktop";
   projectList: ProjectSummary[] = [];
@@ -105,7 +111,14 @@ export class FakeClient implements AdaClient {
   }
   async account(): Promise<SignedInAccount> {
     this.check("account");
-    return this.session();
+    return this.withNotices(this.session());
+  }
+  async pollAccount(): Promise<SignedInAccount> {
+    this.check("pollAccount");
+    return this.withNotices(this.session());
+  }
+  private withNotices(account: SignedInAccount): SignedInAccount {
+    return { ...account, notices: account.owner ? this.accountNotices : [] };
   }
   async ownSessions(): Promise<OwnSession[]> {
     this.check("ownSessions");
@@ -427,13 +440,24 @@ export class FakeClient implements AdaClient {
   }
   async setListener(setting: ListenerSetting): Promise<ListenerStatus> {
     this.check("setListener", setting);
-    this.listenerStatus = listenerStatus(setting, this.listenerStatus.certificate);
+    this.listenerStatus = { ...listenerStatus(setting, this.listenerStatus.certificate), issuance: this.listenerStatus.issuance };
     return this.listenerStatus;
   }
   async installListenerCertificate(): Promise<ListenerStatus | null> {
     this.check("installListenerCertificate");
     if (this.chosenCertificate === null) return null;
-    this.listenerStatus = listenerStatus(this.listenerStatus, this.chosenCertificate);
+    this.listenerStatus = { ...listenerStatus(this.listenerStatus, this.chosenCertificate), issuance: this.listenerStatus.issuance };
+    return this.listenerStatus;
+  }
+  async installDnsToken(zoneId: string): Promise<ListenerStatus | null> {
+    this.check("installDnsToken", zoneId);
+    if (!this.chosenToken) return null;
+    this.listenerStatus = { ...this.listenerStatus, issuance: makeIssuance({ enabled: true, zone_id: zoneId, token_installed_at: "2026-12-01T09:00:00Z", state: "issuing" }) };
+    return this.listenerStatus;
+  }
+  async removeDnsToken(): Promise<ListenerStatus> {
+    this.check("removeDnsToken");
+    this.listenerStatus = { ...this.listenerStatus, issuance: makeIssuance() };
     return this.listenerStatus;
   }
 
@@ -487,11 +511,18 @@ export function makeCertificate(fields: Partial<ListenerCertificate> = {}): List
   return { names: ["home.adanext.si"], not_before: "2026-11-01T00:00:00Z", not_after: "2027-02-01T00:00:00Z", sha256: "ab".repeat(32), ...fields };
 }
 
+export function makeIssuance(fields: Partial<ListenerIssuance> = {}): ListenerIssuance {
+  return { enabled: false, zone_id: "", token_installed_at: "", state: "off", last_success: "", next_renewal: "", notices: [], ...fields };
+}
+export function makeNotice(fields: Partial<Notice> & Pick<Notice, "kind">): Notice {
+  return { id: `n-${fields.kind}`, at: "2026-12-01T08:00:00Z", step: "", next_retry: "", message: `notice ${fields.kind}`, ...fields };
+}
+
 // The status adad reports for a setting and an installed pair, as far as the fake can tell.
 export function listenerStatus(setting: ListenerSetting, certificate: ListenerCertificate | null): ListenerStatus {
   const port = setting.address.slice(setting.address.lastIndexOf(":") + 1);
   const origin = setting.name === "" ? "" : port === "443" ? `https://${setting.name}` : `https://${setting.name}:${port}`;
-  const base = { enabled: setting.enabled, address: setting.address, name: setting.name, origin, certificate };
+  const base = { enabled: setting.enabled, address: setting.address, name: setting.name, origin, certificate, issuance: makeIssuance() };
   if (!setting.enabled) return { ...base, state: "off", reason: "disabled", message: "The network listener is turned off." };
   if (setting.address === "" || setting.name === "") return { ...base, state: "off", reason: "not_configured", message: "Set the address and the name to turn the listener on." };
   if (certificate === null) return { ...base, state: "off", reason: "certificate_missing", message: "Install a certificate and its key to turn the listener on." };

@@ -72,6 +72,17 @@ void app.whenReady().then(async () => {
     if (certificate === null) return null;
     const key = await pick("Choose the private key (PEM)");
     return key === null ? null : { certificate, key };
+  }, chooseDnsToken: async (event) => {
+    // The token file's path enters the same way, and goes from main to adad only.
+    const contents = webContents.fromId(event.sender.id);
+    const owner = contents ? BrowserWindow.fromWebContents(contents) : null;
+    const options = {
+      title: "Choose the DNS token file",
+      properties: ["openFile" as const, "dontAddToRecent" as const],
+      filters: [{ name: "Text files", extensions: ["txt", "token"] }, { name: "All files", extensions: ["*"] }],
+    };
+    const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? null : (result.filePaths[0] ?? null);
   }, finishQuit: async () => {
     const windows = BrowserWindow.getAllWindows();
     for (const window of windows) {

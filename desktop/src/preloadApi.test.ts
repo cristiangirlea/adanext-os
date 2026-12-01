@@ -130,6 +130,21 @@ describe("preload api", () => {
     ]);
   });
 
+  it("forwards the DNS token methods with only the zone id, never a path", async () => {
+    const fake = ipc();
+    const api = createApi(fake, "doc");
+    const zone = "0123456789abcdef0123456789abcdef";
+    await api.installDnsToken(zone);
+    // The dialog is main's: a second argument from the page never reaches main.
+    await (api.installDnsToken as (...args: unknown[]) => Promise<unknown>)(zone, "C:\\elsewhere\\token.txt");
+    await api.removeDnsToken();
+    expect(fake.calls).toEqual([
+      ["installDnsToken", [zone]],
+      ["installDnsToken", [zone]],
+      ["removeDnsToken", []],
+    ]);
+  });
+
   it("forwards the decision, the stop and the membership methods under their own names", async () => {
     const fake = ipc();
     const api = createApi(fake, "doc");

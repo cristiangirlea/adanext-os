@@ -1,4 +1,4 @@
-import type { Account, BridgeApi, BridgeResult, ErrorDetails, OwnCredential, StopCounts, OwnSession, ProjectSummary, SignedInAccount, StreamMessage, Task } from "../client/api";
+import type { Account, BridgeApi, BridgeResult, ErrorDetails, Notice, OwnCredential, StopCounts, OwnSession, ProjectSummary, SignedInAccount, StreamMessage, Task } from "../client/api";
 import { capabilities } from "./fakeClient";
 
 // One fake adad that both adapters talk to: the desktop adapter through a fake preload bridge,
@@ -38,6 +38,8 @@ export class FakeAdad {
   // The network channel's accounts: the signed-in one (null: 401), passwords by account name,
   // enrollment codes, and the account each passkey's user handle names.
   signedIn: SignedInAccount | null = null;
+  // The notices GET /v1/account carries for the owner account; anyone else gets [].
+  accountNotices: Notice[] = [];
   passwords: Record<string, { account: SignedInAccount; password: string }> = {};
   enrollCodes: Record<string, SignedInAccount> = {};
   handles: Record<string, SignedInAccount> = {};
@@ -227,7 +229,7 @@ export class FakeAdad {
     const own = route === "GET /v1/account" || route === "POST /v1/session/logout" || path.startsWith("/v1/account/");
     if (!own) return undefined;
     if (this.signedIn === null) return { status: 401, body: { error: "unauthenticated", message: "sign in first" } };
-    if (route === "GET /v1/account") return { status: 200, body: this.signedIn };
+    if (route === "GET /v1/account") return { status: 200, body: { ...this.signedIn, notices: this.signedIn.owner ? this.accountNotices : [] } };
     if (route === "POST /v1/session/logout") {
       this.signedIn = null;
       return { status: 204 };

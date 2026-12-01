@@ -202,7 +202,7 @@ describe("the network access view", () => {
 
   it("explains that the name must resolve to the address, the certificate comes from files and nothing is served as plain HTTP", async () => {
     const d = await open(new FakeClient());
-    const note = within(d).getByRole("note");
+    const note = within(d).getAllByRole("note").find((n) => n.textContent?.includes("must resolve"))!;
     expect(note.textContent).toContain("home.adanext.si");
     expect(note.textContent).toContain("must resolve to the address");
     expect(note.textContent).toContain("from files");

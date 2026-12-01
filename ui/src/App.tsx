@@ -8,6 +8,7 @@ import { CommandPalette, type QuickAction } from "./palette/CommandPalette";
 import { ResizeHandle } from "./resize/ResizeHandle";
 import { Accounts } from "./settings/Accounts";
 import { Listener } from "./settings/Listener";
+import { NoticeBanner, useShellNotices } from "./settings/Notices";
 import { ProjectSettings } from "./settings/ProjectSettings";
 import { currentTheme, setTheme, themeNames, themes, type Theme } from "./theme/theme";
 import { Marked, PathText } from "./text/Marked";
@@ -95,6 +96,7 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
   const motionOn = useMotionOn();
   const [width, setWidth] = useState(navWidth.start);
   const [work, setWork] = useState(workWidth.start);
+  const notices = useShellNotices(client, account);
 
   const selected = tasks.find((task) => task.id === selectedId) ?? null;
   const attemptId = selected?.attempt?.id ?? (selected ? attempts[selected.id] : undefined);
@@ -432,6 +434,7 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
       </div>
 
       <main className="detail" aria-label="Selected task">
+        <NoticeBanner notices={notices} />
         {error && <ErrorLine error={error} />}
         {stopAsk && !stopResult && (
           <StopAsk counts={stopAsk.counts} changed={stopAsk.changed} quits={!browser} busy={pressed === "stop"} onConfirm={confirmStop} onCancel={() => setStopAsk(null)} />

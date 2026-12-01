@@ -318,3 +318,20 @@ table.project tr[data-finished] td:first-child {
 .project-empty td {
   color: var(--text-2);
 }
+
+/* The certificate's notices: a banner over the selected task, and a list in Network access. */
+.notice-banner {
+  border-left: 3px solid var(--warning);
+  background: var(--warning-dim);
+  color: var(--text-1);
+  margin: 0 0 10px;
+  padding: 6px var(--space-2);
+}
+.notice-banner ul,
+.notice-list {
+  margin: 0;
+  padding-left: var(--space-3);
+}
+.notice-banner strong {
+  color: var(--warning);
+}
