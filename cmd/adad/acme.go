@@ -101,7 +101,8 @@ type issuer struct {
 	pending       *api.Notice // intents whose cleanup failed at least once
 	// cleanupHold keeps a tried intent off the timer in memory too, so a store that refuses writes
 	// cannot leave a past retry time that the loop would act on every second.
-	cleanupHold map[string]time.Time
+	cleanupHold  map[string]time.Time
+	cleanupTries map[string]int // tries counted in memory, so the hold still grows while writes fail
 }
 
 // dnsSetting is dns.json: the zone the owner typed and when the token was installed.
@@ -826,10 +827,12 @@ func (i *issuer) cleanupDue(ctx context.Context) {
 	}
 	i.mu.Lock()
 	if i.cleanupHold == nil {
-		i.cleanupHold = map[string]time.Time{}
+		i.cleanupHold, i.cleanupTries = map[string]time.Time{}, map[string]int{}
 	}
 	for _, in := range due {
-		i.cleanupHold[in.ID] = now.Add(cleanupBackoff(in.CleanupAttempts))
+		tries := max(in.CleanupAttempts, i.cleanupTries[in.ID])
+		i.cleanupTries[in.ID] = tries + 1
+		i.cleanupHold[in.ID] = now.Add(cleanupBackoff(tries))
 	}
 	i.mu.Unlock()
 	c, err := i.dnsClient()

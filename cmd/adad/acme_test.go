@@ -1183,25 +1183,28 @@ func TestAStoreThatRefusesWritesDoesNotMakeCleanupRetryEverySecond(t *testing.T)
 	f.installToken(t)
 	filesPair(t, f)
 	leftover(t, f, "stuck", "stuck-value", true)
+	// One deferral the store did record, now in the past: one attempt, due.
+	if err := f.store.DeferChallengeCleanup(bg, "stuck", f.clock.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	f.dns.set(func(d *fakeDNS) { d.failDelete, d.failList = true, true })
 	f.i.store = refusingStore{f.store}
-	f.i.cleanupDue(bg)
-	before := f.dns.callCount()
-	if before == 0 {
-		t.Fatal("the cleanup was never tried")
-	}
-	next := f.i.nextWake()
-	if !next.After(f.clock.Now()) {
-		t.Fatalf("the next wake %s is not in the future", next)
-	}
-	f.i.cleanupDue(bg)
-	if f.dns.callCount() != before {
-		t.Fatalf("tried again at once: %d more calls", f.dns.callCount()-before)
-	}
-	f.clock.Advance(next.Sub(f.clock.Now()))
-	f.i.cleanupDue(bg)
-	if f.dns.callCount() == before {
-		t.Fatal("not tried again once its time came")
+	// The store cannot move the intent on, yet each round waits longer: 2, 4, then 8 minutes.
+	for _, wait := range []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute} {
+		before := f.dns.callCount()
+		f.i.cleanupDue(bg)
+		if f.dns.callCount() == before {
+			t.Fatalf("not tried when due (wait %s)", wait)
+		}
+		if next := f.i.nextWake(); !next.Equal(f.clock.Now().Add(wait)) {
+			t.Fatalf("the next wake is %s, want %s", next, f.clock.Now().Add(wait))
+		}
+		tried := f.dns.callCount()
+		f.i.cleanupDue(bg)
+		if f.dns.callCount() != tried {
+			t.Fatalf("tried again at once: %d more calls", f.dns.callCount()-tried)
+		}
+		f.clock.Advance(wait)
 	}
 }
 
