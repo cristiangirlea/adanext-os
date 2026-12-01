@@ -1356,32 +1356,36 @@ func TestDescendantHoldingStdoutDoesNotHangWait(t *testing.T) {
 
 func cleanupGrandchild(t *testing.T, marker string) {
 	t.Helper()
-	t.Cleanup(func() {
-		data, err := os.ReadFile(marker)
-		if err != nil {
-			return
+	t.Cleanup(func() { killRecorded(t, marker) })
+}
+
+// killRecorded kills each process a marker records that is still running.
+func killRecorded(t *testing.T, marker string) {
+	t.Helper()
+	data, err := os.ReadFile(marker)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		var pid int
+		var identity string
+		if _, err := fmt.Sscanf(line, "child:%d:%s", &pid, &identity); err != nil || pid <= 0 {
+			continue
 		}
-		for _, line := range strings.Split(string(data), "\n") {
-			var pid int
-			var identity string
-			if _, err := fmt.Sscanf(line, "child:%d:%s", &pid, &identity); err != nil || pid <= 0 {
-				continue
-			}
-			current, err := processIdentity(pid)
-			if err != nil || current != identity {
-				continue
-			}
-			if child, err := os.FindProcess(pid); err == nil {
-				_ = child.Kill()
-			}
-			// A kill only starts the exit: until it ends, the descendant keeps
-			// its working directory under the test's temp dir, which Windows
-			// then refuses to remove.
-			if err := waitProcessGone(pid, identity, 10*time.Second); err != nil {
-				t.Error(err)
-			}
+		current, err := processIdentity(pid)
+		if err != nil || current != identity {
+			continue
 		}
-	})
+		if child, err := os.FindProcess(pid); err == nil {
+			_ = child.Kill()
+		}
+		// A kill only starts the exit: until it ends, the descendant keeps
+		// its working directory under the test's temp dir, which Windows
+		// then refuses to remove.
+		if err := waitProcessGone(pid, identity, 10*time.Second); err != nil {
+			t.Error(err)
+		}
+	}
 }
 
 func waitGrandchildMarker(t *testing.T, marker string) {
