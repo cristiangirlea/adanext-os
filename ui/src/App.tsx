@@ -297,6 +297,16 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
   );
 
   const select = (id: string) => setSelectedId(id);
+  // A task chosen in the palette comes with the record the palette read, which this list may not
+  // hold yet (another window created it) or hold at an older revision. Merge it, open it, and read
+  // it back so the list is current.
+  const selectTask = (task: Task) => {
+    setTasks((current) =>
+      current.some((t) => t.id === task.id) ? current.map((t) => (t.id === task.id && task.revision >= t.revision ? task : t)) : [...current, task],
+    );
+    setSelectedId(task.id);
+    void refresh(task.id);
+  };
   const newTask = (project?: string) => {
     setSelectedId(null);
     setFormProject(project ?? "");
@@ -629,7 +639,7 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
         <ProjectSettings client={client} project={projects.find((p) => p.id === settingsOf)!} onClose={() => setSettingsOf(null)} onChanged={readProjects} />
       )}
       {accountOpen && account && <AccountPage client={client} account={account} onClose={() => setAccountOpen(false)} onSignedOut={accountSignedOut} />}
-      <CommandPalette client={client} actions={actions} onSelectTask={select} />
+      <CommandPalette client={client} actions={actions} onSelectTask={selectTask} />
     </div>
   );
 }

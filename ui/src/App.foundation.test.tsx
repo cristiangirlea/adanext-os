@@ -50,6 +50,40 @@ describe("App foundation", () => {
     expect(screen.getByRole("heading", { level: 2, name: "write the docs" })).toBeTruthy();
   });
 
+  it("opens a task chosen in the palette that the workspace has not read yet", async () => {
+    const client = new FakeClient([makeTask({ id: "t1", objective: "fix the build" })]);
+    render(<App client={client} />);
+    await flush();
+    expect(screen.queryByRole("heading", { level: 2, name: "write the docs" })).toBeNull();
+    // Another window creates a task after the workspace's read.
+    client.tasks = [...client.tasks, makeTask({ id: "t2", objective: "write the docs" })];
+    fireEvent.keyDown(window, { key: "p", ctrlKey: true });
+    await flush();
+    fireEvent.change(screen.getByRole("combobox", { name: /^Search/ }), { target: { value: "docs" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: /^Search/ }), { key: "Enter" });
+    await flush();
+    expect(screen.getByRole("heading", { level: 2, name: "write the docs" })).toBeTruthy();
+  });
+
+  it("keeps the newer revision the workspace holds when the palette's record is older, and reads the task back", async () => {
+    const client = new FakeClient([makeTask({ id: "t1", objective: "write the docs", revision: 3 })]);
+    render(<App client={client} />);
+    await flush();
+    // The palette's read answers with an older copy, and the read-back never answers.
+    client.listTasks = async () => [makeTask({ id: "t1", objective: "write the docs", revision: 2 })];
+    client.getTask = (id: string) => {
+      client.calls.push(`getTask:${id}`);
+      return new Promise(() => {});
+    };
+    fireEvent.keyDown(window, { key: "p", ctrlKey: true });
+    await flush();
+    fireEvent.change(screen.getByRole("combobox", { name: /^Search/ }), { target: { value: "docs" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: /^Search/ }), { key: "Enter" });
+    await flush();
+    expect(screen.getByText(/revision 3/)).toBeTruthy();
+    expect(client.calls).toContain("getTask:t1");
+  });
+
   it("turns motion off and on from the palette's quick actions", async () => {
     render(<App client={new FakeClient()} />);
     await flush();
