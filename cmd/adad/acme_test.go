@@ -2,8 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,7 +70,7 @@ func TestIssuanceAgainstAFakeACMEServerInstallsAPairTheListenerServes(t *testing
 func TestRenewalIsDueThirtyDaysBeforeExpiryOrAtHalfTheLifetimeWhicheverIsFirst(t *testing.T) {
 	for _, c := range []struct {
 		lifetime, due time.Duration
-	}{{90 * 24 * time.Hour, 45 * 24 * time.Hour}, {45 * 24 * time.Hour, 15 * 24 * time.Hour}, {200 * 24 * time.Hour, 100 * 24 * time.Hour}} {
+	}{{90 * 24 * time.Hour, 45 * 24 * time.Hour}, {45 * 24 * time.Hour, 15 * 24 * time.Hour}, {200 * 24 * time.Hour, 100 * 24 * time.Hour}, {6 * 24 * time.Hour, 3 * 24 * time.Hour}} {
 		f := newACMEFixture(t)
 		f.acme.lifetime = c.lifetime
 		f.installToken(t)
@@ -498,20 +503,43 @@ func TestIssuanceIsOffUntilTheListenerHasANameAndAnAddress(t *testing.T) {
 
 func TestTheIssuanceLoopRunsOnTheInjectedClock(t *testing.T) {
 	f := newACMEFixture(t)
+	// Thirty days and four hours: 30 days before expiry is 4 hours in.
+	f.acme.lifetime = 30*24*time.Hour + 4*time.Hour
+	timers := runLoop(t, f)
+	// Every wait is an hour at most, and the loop rereads the clock after each.
+	for hour := 1; hour < 4; hour++ {
+		armed := timers.armedCount()
+		timers.advance(time.Hour)
+		waitFor(t, func() bool { return timers.armedCount() > armed })
+		if f.acme.orderCount() != 1 {
+			t.Fatalf("renewed after %d hours", hour)
+		}
+	}
+	timers.advance(time.Hour)
+	waitFor(t, func() bool { return f.acme.orderCount() == 2 })
+}
+
+func TestAWallClockJumpPastTheRenewalIsSeenWithinAnHour(t *testing.T) {
+	f := newACMEFixture(t)
+	timers := runLoop(t, f)
+	// A suspended host: the wall clock moves 45 days while no timer counts.
+	f.clock.Advance(45 * 24 * time.Hour)
+	timers.advance(time.Hour)
+	waitFor(t, func() bool { return f.acme.orderCount() == 2 })
+}
+
+// runLoop installs the token and runs the issuer's loop on fake timers until the test ends, after its first issuance.
+func runLoop(t *testing.T, f *acmeFixture) *fakeTimers {
+	t.Helper()
 	timers := newFakeTimers(f.clock)
 	f.i.after = timers.after
 	f.installToken(t)
 	ctx, cancel := context.WithCancel(bg)
 	done := make(chan struct{})
 	go func() { defer close(done); f.i.loop(ctx) }()
-	defer func() { cancel(); <-done }()
+	t.Cleanup(func() { cancel(); <-done })
 	waitFor(t, func() bool { return f.acme.orderCount() == 1 && timers.waiting() >= 1 })
-	timers.advance(45*24*time.Hour - time.Second)
-	if f.acme.orderCount() != 1 {
-		t.Fatal("renewed early")
-	}
-	timers.advance(time.Second)
-	waitFor(t, func() bool { return f.acme.orderCount() == 2 })
+	return timers
 }
 
 func waitFor(t *testing.T, ok func() bool) {
@@ -542,5 +570,340 @@ func TestALeftoverIntentTheStartCannotReconcileGoesOnTheCleanupTimer(t *testing.
 	f.i.cleanupDue(bg)
 	if len(f.openIntents(t)) != 0 || len(f.dns.values(f.dns.name())) != 0 {
 		t.Fatalf("after the retry: intents %+v, records %v", f.openIntents(t), f.dns.values(f.dns.name()))
+	}
+}
+
+func TestTheDNSClientTreatsARedirectAsAFailureAndDoesNotFollowIt(t *testing.T) {
+	dns := newFakeDNS(t, testHost)
+	dns.redirect = true
+	c := &dnsClient{base: dns.base(), zone: dns.zone, host: testHost, token: dns.token, client: dns.srv.Client()}
+	if _, err := c.list(bg, dns.name()); err == nil {
+		t.Fatal("a redirected listing succeeded")
+	}
+	dns.mu.Lock()
+	defer dns.mu.Unlock()
+	if len(dns.calls) != 1 || dns.redirected != 0 {
+		t.Fatalf("calls %v, %d reached the redirect's target", dns.calls, dns.redirected)
+	}
+}
+
+func TestAnIntentForAnotherHostIsLeftOpenWithoutCallsAndNamedForTheOwner(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	old := "_acme-challenge.old.adanext.si"
+	if err := f.store.OpenChallengeIntent(bg, store.ChallengeIntent{ID: "old", Host: "old.adanext.si", RecordName: old, TXTValue: "old-value", OrderURL: "o"}, testNow.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	f.restart(t)
+	f.i.reconcileAll(bg)
+	f.i.runDue(bg)
+	if f.l.Status().State != "serving" {
+		t.Fatalf("issuance for the current host: %+v", f.l.Status())
+	}
+	for range 3 {
+		f.clock.Advance(2 * time.Hour)
+		f.i.runDue(bg)
+	}
+	open := f.openIntents(t)
+	if len(open) != 1 || open[0].ID != "old" || open[0].CleanupAttempts != 0 || open[0].NextCleanupAt != "" {
+		t.Fatalf("intents %+v", open)
+	}
+	pending := f.notices("cleanup_pending")
+	if len(pending) != 1 || !strings.Contains(pending[0].Message, old) || pending[0].NextRetry != "" {
+		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
+	}
+	f.dns.mu.Lock()
+	defer f.dns.mu.Unlock()
+	for _, c := range f.dns.calls {
+		if strings.Contains(c, "old.adanext.si") {
+			t.Fatalf("a call for the other host: %s", c)
+		}
+	}
+}
+
+func TestASettingChangedAsAnIssuanceStartsRecordsNothingAndTheNextPassUsesTheNewName(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	other := "other.adanext.si"
+	f.i.step = func(step string) error {
+		if step == "issuance-started" {
+			f.i.step = nil
+			f.acme.set(func(a *fakeACME) { a.host = other })
+			f.dns.set(func(d *fakeDNS) { d.host = other })
+			if _, err := f.l.Configure(bg, api.ListenerSetting{Enabled: true, Address: f.address, Name: other}); err != nil {
+				t.Error(err)
+			}
+		}
+		return nil
+	}
+	f.i.runDue(bg)
+	if s := f.l.Status().Issuance; len(s.Notices) != 0 || s.State == "failed" || countTries(f) != 0 {
+		t.Fatalf("after the change: %+v, %d tries", s, countTries(f))
+	}
+	f.i.runDue(bg)
+	if s := f.l.Status(); s.State != "serving" || s.Certificate == nil || len(s.Certificate.Names) != 1 || s.Certificate.Names[0] != other {
+		t.Fatalf("the next pass: %+v", s)
+	}
+}
+
+func TestAFailureNoticeHasNoNextRetryOnceTheTokenIsRemoved(t *testing.T) {
+	f := newACMEFixture(t)
+	f.acme.set(func(a *fakeACME) { a.failOrder = true })
+	f.installToken(t)
+	f.i.runDue(bg)
+	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].NextRetry == "" {
+		t.Fatalf("before the removal: %+v", failed)
+	}
+	if _, err := f.l.RemoveDNSToken(bg); err != nil {
+		t.Fatal(err)
+	}
+	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].NextRetry != "" {
+		t.Fatalf("after the removal: %+v", failed)
+	}
+}
+
+func TestClosingTheListenerDoesNotWaitOnAHangingProviderForEachDueCleanup(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.i.runDue(bg)
+	timers := newFakeTimers(f.clock)
+	f.i.after = timers.after
+	f.l.startIssuance()
+	// Past the start's reconciliation: the loop waits for its next pass.
+	waitFor(t, func() bool { return timers.waiting() >= 1 })
+	dueCleanups(t, f)
+	f.i.wake()
+	waitHanging(t, f)
+	start := time.Now()
+	f.l.Close()
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("Close took %s", took)
+	}
+	if open := f.openIntents(t); len(open) != 3 {
+		t.Fatalf("intents %+v", open)
+	}
+}
+
+func TestADueCleanupPassStopsOnceItsContextEnds(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.i.runDue(bg)
+	dueCleanups(t, f)
+	ctx, cancel := context.WithCancel(bg)
+	done := make(chan struct{})
+	go func() { defer close(done); f.i.cleanupDue(ctx) }()
+	waitHanging(t, f)
+	start := time.Now()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pass went on after its context ended")
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("took %s", took)
+	}
+	if open := f.openIntents(t); len(open) != 3 {
+		t.Fatalf("intents %+v", open)
+	}
+}
+
+// dueCleanups leaves three open intents due for cleanup, and the provider hanging.
+func dueCleanups(t *testing.T, f *acmeFixture) {
+	t.Helper()
+	for _, id := range []string{"a", "b", "c"} {
+		leftover(t, f, id, "value-"+id, true)
+		if err := f.store.DeferChallengeCleanup(bg, id, f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.dns.set(func(d *fakeDNS) { d.hang = true })
+}
+
+func waitHanging(t *testing.T, f *acmeFixture) {
+	t.Helper()
+	waitFor(t, func() bool {
+		f.dns.mu.Lock()
+		defer f.dns.mu.Unlock()
+		return f.dns.hanging > 0
+	})
+}
+
+// advancingTimers makes every wait pass at once, moving the fake clock by it.
+func advancingTimers(clock *testClock) func(time.Duration) <-chan time.Time {
+	return func(d time.Duration) <-chan time.Time {
+		clock.Advance(d)
+		ch := make(chan time.Time, 1)
+		ch <- clock.Now()
+		return ch
+	}
+}
+
+func TestARecordThatNeverPropagatesFailsAtPropagationWithoutAcceptingAndIsDeleted(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.i.after = advancingTimers(f.clock)
+	f.i.lookupTXT = func(context.Context, string) ([]string, error) { return nil, nil }
+	f.i.runDue(bg)
+	failed := f.notices("renewal_failed")
+	if len(failed) != 1 || failed[0].Step != "propagation" {
+		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
+	}
+	f.acme.mu.Lock()
+	accepted := f.acme.accepted
+	f.acme.mu.Unlock()
+	if accepted != 0 || len(f.dns.values(f.dns.name())) != 0 || len(f.openIntents(t)) != 0 {
+		t.Fatalf("accepted %d, records %v, intents %+v", accepted, f.dns.values(f.dns.name()), f.openIntents(t))
+	}
+}
+
+func TestTheChallengeIsAcceptedOnlyOnceTheRecordPropagates(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.i.after = advancingTimers(f.clock)
+	lookups := 0
+	f.i.lookupTXT = func(ctx context.Context, name string) ([]string, error) {
+		lookups++
+		f.acme.mu.Lock()
+		accepted := f.acme.accepted
+		f.acme.mu.Unlock()
+		if accepted != 0 {
+			t.Errorf("accepted before lookup %d", lookups)
+		}
+		if lookups <= 3 {
+			return []string{"something else"}, nil
+		}
+		return f.dns.lookup(ctx, name)
+	}
+	f.i.runDue(bg)
+	if lookups != 4 || f.l.Status().State != "serving" {
+		t.Fatalf("%d lookups, %+v", lookups, f.l.Status())
+	}
+}
+
+func TestAnAccountKeyReadableByOthersFailsAtTheAccountStepAndIsNotUsed(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.i.runDue(bg)
+	loosen(t, filepath.Join(f.dir, "acme", "account.key"))
+	f.clock.Advance(45 * 24 * time.Hour)
+	f.i.runDue(bg)
+	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].Step != "account" {
+		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
+	}
+	if countTries(f) != 1 {
+		t.Fatalf("the refused key registered: %d registrations", countTries(f))
+	}
+}
+
+func TestAnIssuedPairTheListenerRefusesFailsAtInstallAndTheOldPairIsStillServed(t *testing.T) {
+	for name, change := range map[string]func(*fakeACME){
+		"another name": func(a *fakeACME) { a.issueName = "other.adanext.si" },
+		"expired":      func(a *fakeACME) { a.issueFrom, a.lifetime = -48*time.Hour, 24*time.Hour },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newACMEFixture(t)
+			f.installToken(t)
+			f.i.runDue(bg)
+			old := f.l.Status().Certificate.SHA256
+			f.clock.Advance(45 * 24 * time.Hour)
+			f.acme.set(change)
+			f.i.runDue(bg)
+			failed := f.notices("renewal_failed")
+			if len(failed) != 1 || failed[0].Step != "install" || failed[0].NextRetry != f.clock.Now().Add(time.Hour).Format(time.RFC3339) {
+				t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
+			}
+			if got, err := handshake(t, f.address, f.ca); err != nil || got != old {
+				t.Fatalf("served %s, %v; the old pair is %s", got, err, old)
+			}
+		})
+	}
+}
+
+func TestARealIssuanceFailureReachesTheOwnersNetworkSessionWithNoAttemptOpen(t *testing.T) {
+	hub := api.NewHub()
+	t.Cleanup(hub.Close)
+	var f *acmeFixture
+	f = newACMEFixture(t, func(f *acmeFixture) {
+		if err := f.store.CreateUser(bg, ownerAccount, "Local"); err != nil {
+			t.Fatal(err)
+		}
+		f.handler = func(name, origin string) http.Handler {
+			return api.NewWeb(f.store, hub, api.WebConfig{Name: name, Origin: origin, Owner: ownerAccount, Clock: time.Now}, api.Execution{Owner: ownerAccount, Listener: f.l})
+		}
+	})
+	local := api.New(f.store, hub, func(*http.Request) (string, error) { return ownerAccount, nil }, api.Execution{Owner: ownerAccount, Listener: f.l})
+	req := httptest.NewRequest("PATCH", "/v1/accounts/"+ownerAccount, strings.NewReader(`{"password_allowed":true}`))
+	req.Header.Set("Idempotency-Key", "allow-password")
+	callHandler(t, local, req)
+	req = httptest.NewRequest("POST", "/v1/accounts/"+ownerAccount+"/enrollment-codes", strings.NewReader(`{}`))
+	req.Header.Set("Idempotency-Key", "owner-code")
+	var issued struct{ Code string }
+	if err := json.Unmarshal(callHandler(t, local, req), &issued); err != nil || issued.Code == "" {
+		t.Fatalf("code: %v", err)
+	}
+	// A pair from files serves the listener; its renewal through the issuer fails.
+	cert, key := f.ca.valid(t)
+	if _, err := f.l.InstallCertificate(bg, chosen(t, cert), chosen(t, key)); err != nil {
+		t.Fatal(err)
+	}
+	f.installToken(t)
+	f.acme.set(func(a *fakeACME) { a.failOrder = true })
+	f.clock.Advance(45 * 24 * time.Hour)
+	f.i.runDue(bg)
+	origin := f.l.Status().Origin
+	client := &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: f.ca.pool},
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, f.address)
+		},
+	}}
+	defer client.CloseIdleConnections()
+	send := func(method, path, cookie, body string) (*http.Response, []byte) {
+		t.Helper()
+		req, _ := http.NewRequest(method, origin+path, strings.NewReader(body))
+		if method != "GET" {
+			req.Header.Set("Origin", origin)
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if cookie != "" {
+			req.Header.Set("Cookie", cookie)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return resp, data
+	}
+	if resp, body := send("POST", "/v1/enrollment/password", "", `{"code":"`+issued.Code+`","password":"a long enough password"}`); resp.StatusCode != 201 {
+		t.Fatalf("enrollment: %d %s", resp.StatusCode, body)
+	}
+	resp, body := send("POST", "/v1/session/password", "", `{"account":"Local","password":"a long enough password"}`)
+	if resp.StatusCode != 200 || len(resp.Cookies()) == 0 {
+		t.Fatalf("login: %d %s", resp.StatusCode, body)
+	}
+	cookie := resp.Cookies()[0].Name + "=" + resp.Cookies()[0].Value
+	resp, body = send("GET", "/v1/account", cookie, "")
+	var account struct {
+		Notices []api.Notice `json:"notices"`
+	}
+	if err := json.Unmarshal(body, &account); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("account: %d %s", resp.StatusCode, body)
+	}
+	if len(account.Notices) != 1 || account.Notices[0].Kind != "renewal_failed" || account.Notices[0].Step != "order" {
+		t.Fatalf("notices %s", body)
+	}
+}
+
+func TestTheZoneIDIsStoredInLowerCase(t *testing.T) {
+	f := newACMEFixture(t)
+	if _, err := f.l.InstallDNSToken(bg, chosen(t, []byte(f.dns.token)), strings.ToUpper(f.dns.zone)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := readPrivate(filepath.Join(f.dir, "acme", "dns.json"), maxSmallBytes)
+	if err != nil || !strings.Contains(string(data), `"zone_id":"`+f.dns.zone+`"`) {
+		t.Fatalf("dns.json %s, %v", data, err)
 	}
 }

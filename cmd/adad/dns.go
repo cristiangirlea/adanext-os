@@ -96,7 +96,10 @@ func (c *dnsClient) call(ctx context.Context, op, method, target string, body an
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.client.Do(req)
+	// A redirect would carry the header to a path check never saw: it is a failure instead.
+	client := *c.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
 	if err != nil {
 		// A transport error names the URL, which holds no secret, and never the header.
 		return nil, &dnsError{op: op, detail: c.scrub(err.Error())}

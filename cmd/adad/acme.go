@@ -43,11 +43,16 @@ const (
 	cleanupFirst    = time.Minute
 	cleanupMax      = time.Hour
 	minimumWait     = time.Second
+	maximumWait     = time.Hour // a timer stops while the host sleeps: the wall clock is reread at least this often
 	issuanceTimeout = 15 * time.Minute
 )
 
 // errStopped is a test step's stop: the issuance ends there as a crash would, recording nothing.
 var errStopped = errors.New("stopped at a test step")
+
+// errSettingChanged ends an issuance whose host or zone changed under it; nothing is recorded,
+// and the next pass uses the new setting.
+var errSettingChanged = errors.New("the setting changed during the issuance")
 
 // intentStore keeps the challenge intents durably.
 type intentStore interface {
@@ -274,11 +279,12 @@ func (i *issuer) dueLocked(now time.Time) (time.Time, bool) {
 	return renewalAt(p.leaf), true
 }
 
-// renewalAt is 30 days before expiry or half the lifetime, whichever comes first.
+// renewalAt is 30 days before expiry or half the lifetime, whichever comes first; half the
+// lifetime when 30 days before expiry is not after the certificate's start.
 func renewalAt(leaf *x509.Certificate) time.Time {
 	half := leaf.NotBefore.Add(leaf.NotAfter.Sub(leaf.NotBefore) / 2)
 	before := leaf.NotAfter.Add(-renewBefore)
-	if before.Before(half) {
+	if before.After(leaf.NotBefore) && before.Before(half) {
 		return before
 	}
 	return half
@@ -331,7 +337,12 @@ func (i *issuer) noticesLocked(now time.Time, certificate *api.ListenerCertifica
 		if f.Step == "token" {
 			kind = "token_refused"
 		}
-		out = append(out, api.Notice{ID: kind + "-" + noticeID(f.At), Kind: kind, At: reshow(f.At), Step: f.Step, NextRetry: reshow(i.state.NextTry), Message: f.Message})
+		n := api.Notice{ID: kind + "-" + noticeID(f.At), Kind: kind, At: reshow(f.At), Step: f.Step, Message: f.Message}
+		// No retry is coming while issuance is off.
+		if enabled {
+			n.NextRetry = reshow(i.state.NextTry)
+		}
+		out = append(out, n)
 	}
 	if certificate != nil {
 		if notAfter, err := time.Parse(time.RFC3339, certificate.NotAfter); err == nil && !now.Before(notAfter.Add(-expiryWarning)) {
@@ -369,6 +380,7 @@ var errTokenInvalid = &api.ListenerError{Code: "token_invalid", Message: "The to
 
 // installToken copies the token from the file the owner chose, owner-only, with the zone id.
 func (i *issuer) installToken(path, zone string) error {
+	zone = strings.ToLower(zone)
 	if !api.ValidZoneID(zone) {
 		return &api.ListenerError{Code: "zone_invalid", Message: "The zone id must be 32 hex characters, as the zone's overview page shows it."}
 	}
@@ -459,7 +471,7 @@ func (i *issuer) loop(ctx context.Context) {
 		next := i.runDue(ctx)
 		var wake <-chan time.Time
 		if !next.IsZero() {
-			wake = i.after(max(next.Sub(i.clock()), minimumWait))
+			wake = i.after(min(max(next.Sub(i.clock()), minimumWait), maximumWait))
 		}
 		select {
 		case <-ctx.Done():
@@ -496,6 +508,9 @@ func (i *issuer) nextWake() time.Time {
 		return next
 	}
 	for _, in := range open {
+		if i.stranded(in) {
+			continue
+		}
 		t, err := time.Parse(time.RFC3339Nano, in.NextCleanupAt)
 		if err == nil && (next.IsZero() || t.Before(next)) {
 			next = t
@@ -521,6 +536,9 @@ func (i *issuer) issue(ctx context.Context) {
 	}()
 	ctx, cancel := context.WithTimeout(ctx, issuanceTimeout)
 	defer cancel()
+	if err := i.at("issuance-started"); err != nil {
+		return
+	}
 	step, err := i.obtain(ctx, name, zone)
 	if errors.Is(err, errStopped) || (err != nil && ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled)) {
 		return
@@ -528,6 +546,12 @@ func (i *issuer) issue(ctx context.Context) {
 	now := i.clock()
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	// A failure of a setting since replaced is not the new setting's: the next pass judges that.
+	if err != nil && (errors.Is(err, errSettingChanged) || i.dns == nil || i.name != name || i.dns.ZoneID != zone) {
+		i.logf("the setting changed during an issuance; it starts again with the new one")
+		defer i.wake()
+		return
+	}
 	if err != nil {
 		backoff := failureFirst
 		if i.state.BackoffSeconds > 0 {
@@ -551,7 +575,7 @@ func (i *issuer) obtain(ctx context.Context, name, zone string) (string, error) 
 		return "token", err
 	}
 	if c.zone != zone || c.host != name {
-		return "token", errors.New("the setting changed during the issuance")
+		return "", errSettingChanged
 	}
 	key, err := i.accountKey()
 	if err != nil {
@@ -687,16 +711,21 @@ func (i *issuer) propagate(ctx context.Context, name, value string) error {
 // cleanup deletes an intent's record, by its id when it has one, else by its value, and closes
 // the intent once the deletion is confirmed; otherwise its cleanup is retried later.
 func (i *issuer) cleanup(ctx context.Context, c *dnsClient, in store.ChallengeIntent) {
-	// A stopping coordinator still records what happened.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	if in.RecordName != c.recordName() {
+		i.refreshPending(context.WithoutCancel(ctx))
+		return
+	}
+	// The provider's calls end with ctx; the store still records what they did.
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	record := context.WithoutCancel(ctx)
 	if in.RecordID != "" {
 		err := c.remove(ctx, in.RecordName, in.RecordID)
 		if err == nil {
-			if err := i.store.CloseChallengeIntent(ctx, in.ID, i.clock()); err != nil {
+			if err := i.store.CloseChallengeIntent(record, in.ID, i.clock()); err != nil {
 				i.logf("closing a challenge intent: %v", err)
 			}
-			i.refreshPending(ctx)
+			i.refreshPending(record)
 			return
 		}
 		i.logf("deleting the challenge record: %v", err)
@@ -714,7 +743,7 @@ func (i *issuer) cleanupDue(ctx context.Context) {
 	now := i.clock()
 	due := []store.ChallengeIntent{}
 	for _, in := range open {
-		if t, err := time.Parse(time.RFC3339Nano, in.NextCleanupAt); err == nil && !now.Before(t) {
+		if t, err := time.Parse(time.RFC3339Nano, in.NextCleanupAt); err == nil && !now.Before(t) && !i.stranded(in) {
 			due = append(due, in)
 		}
 	}
@@ -725,14 +754,28 @@ func (i *issuer) cleanupDue(ctx context.Context) {
 	if err != nil {
 		i.logf("challenge cleanup: %v", err)
 		for _, in := range due {
-			i.deferCleanup(ctx, in)
+			if !i.stranded(in) {
+				i.deferCleanup(ctx, in)
+			}
 		}
 		i.refreshPending(ctx)
 		return
 	}
 	for _, in := range due {
+		// What is left stays open, for the next start's reconciliation.
+		if ctx.Err() != nil {
+			return
+		}
 		i.cleanup(ctx, c, in)
 	}
+}
+
+// stranded reports whether an intent's record is not the current host's challenge record: the
+// client may not touch it, so nothing is tried until that host name comes back.
+func (i *issuer) stranded(in store.ChallengeIntent) bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return in.RecordName != "_acme-challenge."+i.name
 }
 
 // reconcileAll is the start's reconciliation of every open intent.
@@ -751,7 +794,7 @@ func (i *issuer) reconcileAll(ctx context.Context) {
 		// On the cleanup timer, so they are tried again without a restart.
 		i.logf("challenge reconciliation: %v", err)
 		for _, in := range open {
-			if in.NextCleanupAt == "" {
+			if in.NextCleanupAt == "" && !i.stranded(in) {
 				i.deferCleanup(ctx, in)
 			}
 		}
@@ -765,11 +808,20 @@ func (i *issuer) reconcileAll(ctx context.Context) {
 // set) and deletes the records whose value an open intent holds, and no others. Each intent given
 // closes once no record holds its value, or has its cleanup deferred.
 func (i *issuer) reconcile(ctx context.Context, c *dnsClient, intents []store.ChallengeIntent, always bool) {
-	open, err := i.store.OpenChallengeIntents(ctx)
+	record := context.WithoutCancel(ctx)
+	defer i.refreshPending(record)
+	open, err := i.store.OpenChallengeIntents(record)
 	if err != nil {
 		i.logf("reading the challenge intents: %v", err)
 		return
 	}
+	own := []store.ChallengeIntent{}
+	for _, in := range intents {
+		if in.RecordName == c.recordName() {
+			own = append(own, in)
+		}
+	}
+	intents = own
 	held := map[string]bool{}
 	for _, in := range open {
 		held[in.TXTValue] = true
@@ -807,15 +859,17 @@ func (i *issuer) reconcile(ctx context.Context, c *dnsClient, intents []store.Ch
 				continue
 			}
 			if err != nil || failed[in.TXTValue] {
-				i.deferCleanup(ctx, in)
+				// Cut short by a stop rather than refused: left for the next start, not counted.
+				if ctx.Err() == nil {
+					i.deferCleanup(record, in)
+				}
 				continue
 			}
-			if err := i.store.CloseChallengeIntent(ctx, in.ID, i.clock()); err != nil && !errors.Is(err, store.ErrNotFound) {
+			if err := i.store.CloseChallengeIntent(record, in.ID, i.clock()); err != nil && !errors.Is(err, store.ErrNotFound) {
 				i.logf("closing a challenge intent: %v", err)
 			}
 		}
 	}
-	i.refreshPending(ctx)
 }
 
 func (i *issuer) deferCleanup(ctx context.Context, in store.ChallengeIntent) {
@@ -848,7 +902,18 @@ func (i *issuer) refreshPending(ctx context.Context) {
 	}
 	var first, next time.Time
 	count := 0
+	others := []string{}
 	for _, in := range open {
+		if i.stranded(in) {
+			if !slices.Contains(others, in.RecordName) {
+				others = append(others, in.RecordName)
+			}
+			created, _ := time.Parse(time.RFC3339Nano, in.CreatedAt)
+			if first.IsZero() || created.Before(first) {
+				first = created
+			}
+			continue
+		}
 		if in.CleanupAttempts == 0 {
 			continue
 		}
@@ -863,11 +928,18 @@ func (i *issuer) refreshPending(ctx context.Context) {
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if count == 0 {
+	if count == 0 && len(others) == 0 {
 		i.pending = nil
 		return
 	}
-	n := &api.Notice{ID: "cleanup_pending-" + noticeID(stamp(first)), Kind: "cleanup_pending", At: shown(first), Step: "cleanup", Message: fmt.Sprintf("%d challenge record(s) could not be deleted yet; adad keeps trying.", count)}
+	parts := []string{}
+	if count > 0 {
+		parts = append(parts, fmt.Sprintf("%d challenge record(s) could not be deleted yet; adad keeps trying.", count))
+	}
+	if len(others) > 0 {
+		parts = append(parts, fmt.Sprintf("The TXT record(s) at %s belong to a host name this listener no longer has; delete them at the DNS provider. adad closes them by itself if that host name comes back.", strings.Join(others, ", ")))
+	}
+	n := &api.Notice{ID: "cleanup_pending-" + noticeID(stamp(first)), Kind: "cleanup_pending", At: shown(first), Step: "cleanup", Message: strings.Join(parts, " ")}
 	if !next.IsZero() {
 		n.NextRetry = shown(next)
 	}

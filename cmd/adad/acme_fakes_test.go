@@ -50,6 +50,9 @@ type fakeACME struct {
 	failValidation bool          // every challenge is found invalid
 	lifetime       time.Duration // of each issued certificate
 	certKeys       [][]byte      // each CSR's public key, DER
+	accepted       int           // the dns-01 challenges the client asked to validate
+	issueName      string        // when set, the name issued instead of the host's
+	issueFrom      time.Duration // the issued certificate's start, from now
 }
 
 type fakeOrder struct {
@@ -221,6 +224,7 @@ func (f *fakeACME) serve(w http.ResponseWriter, r *http.Request) {
 			f.problem(w, 404, "malformed", "no challenge")
 			return
 		}
+		f.accepted++
 		sum := sha256.Sum256([]byte(f.challengeToken(o) + "." + f.thumb))
 		want := b64(sum[:])
 		// The present callback reads the fake DNS, which has its own lock.
@@ -281,8 +285,12 @@ func (f *fakeACME) issue(n int) []byte {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	now := f.clock.Now()
-	template := &x509.Certificate{SerialNumber: big.NewInt(int64(n + 100)), Subject: pkix.Name{CommonName: f.host}, DNSNames: []string{f.host}, NotBefore: now, NotAfter: now.Add(f.lifetime), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	now := f.clock.Now().Add(f.issueFrom)
+	name := f.host
+	if f.issueName != "" {
+		name = f.issueName
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(int64(n + 100)), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name}, NotBefore: now, NotAfter: now.Add(f.lifetime), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, template, f.ca.cert, pub, f.ca.key)
 	if err != nil {
 		f.t.Fatal(err)
@@ -307,6 +315,10 @@ type fakeDNS struct {
 	failCreate bool
 	echo       bool // a failure's answer echoes the request's Authorization header
 	refuse     bool // any call at all fails the test
+	redirect   bool // every call is answered 307 to another path on this host
+	hang       bool // every call waits until the client gives up
+	hanging    int  // the calls waiting now
+	redirected int  // the calls that reached the redirect's target
 }
 
 func newFakeDNS(t *testing.T, host string) *fakeDNS {
@@ -377,7 +389,26 @@ func (f *fakeDNS) ok(w http.ResponseWriter, result any) {
 
 func (f *fakeDNS) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
+	if f.hang {
+		f.hanging++
+		f.mu.Unlock()
+		<-r.Context().Done()
+		f.mu.Lock()
+		f.hanging--
+		f.mu.Unlock()
+		return
+	}
 	defer f.mu.Unlock()
+	if r.URL.Path == "/elsewhere" {
+		f.redirected++
+		f.ok(w, []any{})
+		return
+	}
+	if f.redirect {
+		f.calls = append(f.calls, r.Method+" "+r.URL.RequestURI())
+		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+		return
+	}
 	f.calls = append(f.calls, r.Method+" "+r.URL.RequestURI())
 	if f.refuse {
 		f.t.Errorf("fake DNS: a call while none is allowed: %s %s", r.Method, r.URL.RequestURI())
@@ -470,6 +501,7 @@ func (b *syncBuffer) String() string {
 // acmeFixture is a web listener with an issuer against the fake ACME server and the fake DNS,
 // over one store, on the fake clock; nothing runs until the test calls the issuer.
 type acmeFixture struct {
+	handler func(name, origin string) http.Handler // the network channel; echoHandler by default
 	dir     string
 	clock   *testClock
 	ca      *testCA
@@ -482,11 +514,11 @@ type acmeFixture struct {
 	i       *issuer
 }
 
-func newACMEFixture(t *testing.T) *acmeFixture {
+func newACMEFixture(t *testing.T, change ...func(*acmeFixture)) *acmeFixture {
 	t.Helper()
 	clock := &testClock{now: testNow}
 	ca := newTestCA(t)
-	f := &acmeFixture{dir: filepath.Join(t.TempDir(), "config"), clock: clock, ca: ca, log: &syncBuffer{}, address: freeAddress(t)}
+	f := &acmeFixture{handler: echoHandler, dir: filepath.Join(t.TempDir(), "config"), clock: clock, ca: ca, log: &syncBuffer{}, address: freeAddress(t)}
 	f.acme = newFakeACME(t, ca, clock, testHost)
 	f.dns = newFakeDNS(t, testHost)
 	f.acme.present = f.dns.values
@@ -496,6 +528,9 @@ func newACMEFixture(t *testing.T) *acmeFixture {
 	}
 	t.Cleanup(func() { s.Close() })
 	f.store = s
+	for _, c := range change {
+		c(f)
+	}
 	f.restart(t)
 	if _, err := f.l.Configure(context.Background(), api.ListenerSetting{Enabled: true, Address: f.address, Name: testHost}); err != nil {
 		t.Fatal(err)
@@ -509,7 +544,7 @@ func (f *acmeFixture) restart(t *testing.T) {
 	if f.l != nil {
 		f.l.Close()
 	}
-	f.l = newWebListener(f.dir, f.clock.Now, echoHandler, f.log)
+	f.l = newWebListener(f.dir, f.clock.Now, f.handler, f.log)
 	f.i = newIssuer(issuerConfig{dir: filepath.Join(f.dir, "acme"), store: f.store, clock: f.clock.Now, directory: f.acme.directory(), dnsBase: f.dns.base(), client: f.acme.srv.Client(), lookupTXT: f.dns.lookup, log: f.log})
 	// One client trusting both fake servers' certificates.
 	pool := x509.NewCertPool()
@@ -556,14 +591,17 @@ func tlsConfigFor(pool *x509.CertPool) *tls.Config {
 }
 
 // fakeTimers are the issuer's timers on the test clock: a wait fires once the clock passes it.
+// Like a monotonic timer, a wait counts only the time advance passes, not a jump of the wall clock.
 type fakeTimers struct {
 	clock *testClock
 	mu    sync.Mutex
+	mono  time.Duration // the time advance has passed
 	waits []fakeWait
+	armed int // the waits asked for so far
 }
 
 type fakeWait struct {
-	at time.Time
+	at time.Duration
 	ch chan time.Time
 }
 
@@ -572,14 +610,20 @@ func newFakeTimers(clock *testClock) *fakeTimers { return &fakeTimers{clock: clo
 func (f *fakeTimers) after(d time.Duration) <-chan time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.armed++
 	ch := make(chan time.Time, 1)
-	now := f.clock.Now()
 	if d <= 0 {
-		ch <- now
+		ch <- f.clock.Now()
 		return ch
 	}
-	f.waits = append(f.waits, fakeWait{now.Add(d), ch})
+	f.waits = append(f.waits, fakeWait{f.mono + d, ch})
 	return ch
+}
+
+func (f *fakeTimers) armedCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.armed
 }
 
 func (f *fakeTimers) waiting() int {
@@ -593,9 +637,10 @@ func (f *fakeTimers) advance(d time.Duration) {
 	now := f.clock.Now()
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.mono += d
 	kept := f.waits[:0]
 	for _, w := range f.waits {
-		if now.Before(w.at) {
+		if f.mono < w.at {
 			kept = append(kept, w)
 			continue
 		}
