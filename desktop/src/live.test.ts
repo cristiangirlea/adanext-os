@@ -64,6 +64,11 @@ describe("the live demonstration", () => {
     expect(personalText("noreply@anthropic.com and someone@example.com")).toEqual(["1 e-mail-shaped text"]);
     // A reserved name only as a label inside a real domain is not reserved.
     expect(personalText("someone@invalid.example.org and someone@mail.invalid.io")).toEqual(["2 e-mail-shaped text"]);
+    // A real address with a reserved name stuck to its end, as when two inline elements run together.
+    expect(personalText("jane@gmail.com.Test passed, jane@corp.ro.invalid")).toEqual(["2 e-mail-shaped text"]);
+    // Case does not matter; plus-addressing and other no-reply hosts are still counted.
+    expect(personalText("NOREPLY@ANTHROPIC.COM and Fixture@Example.INVALID")).toEqual([]);
+    expect(personalText("noreply+x@anthropic.com and 1+someone@users.noreply.github.com")).toEqual(["2 e-mail-shaped text"]);
   });
 
   it("scans form values and title, placeholder and aria-label attributes as well as the text", () => {

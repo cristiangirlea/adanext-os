@@ -11,10 +11,12 @@ const emailShaped = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 // commit command puts in the run's activity, and the reserved top-level domains Ada and the
 // fixture commit with. Matched whole, so a look-alike is still counted.
 const notPersonal = new Set(["noreply@anthropic.com", "noreply@openai.com"]);
-const reservedTLD = /\.(invalid|example|test)$/;
+// One label, then the reserved name: a real address with a reserved name stuck to its end
+// (jane@gmail.com.test) has more labels and is still counted.
+const reservedDomain = /^[^@]+@[a-z0-9-]+\.(invalid|example|test)$/;
 function personalAddress(address: string): boolean {
   const lower = address.toLowerCase();
-  return !notPersonal.has(lower) && !reservedTLD.test(lower);
+  return !notPersonal.has(lower) && !reservedDomain.test(lower);
 }
 
 // One slash form, one case, no trailing slash: how paths are compared.
