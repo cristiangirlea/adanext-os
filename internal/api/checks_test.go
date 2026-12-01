@@ -183,7 +183,7 @@ func TestCheckResultsAndCheckLogEnforceMembershipOnEachRead(t *testing.T) {
 	}
 
 	// Remove bob from project "a": both routes now return 404 on every read.
-	if err := f.s.RemoveMember(ctx, "a", "bob"); err != nil {
+	if err := removeMember(ctx, f.s, "a", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	status, _, _ = getLog("bob", "/v1/checks/chk_1/log")

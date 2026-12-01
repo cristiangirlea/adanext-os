@@ -122,7 +122,7 @@ func TestTaskAttemptsStayScopedToTheTaskAndCurrentMembership(t *testing.T) {
 			}
 		}
 	}
-	if err := f.s.RemoveMember(ctx, "a", "bob"); err != nil {
+	if err := removeMember(ctx, f.s, "a", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	code, body = do(t, bob, "GET", "/v1/tasks/"+id, "", "", nil)

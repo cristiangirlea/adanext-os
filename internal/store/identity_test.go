@@ -33,9 +33,8 @@ func TestIdempotentTaskReplayIsRefusedAfterMembershipRemoval(t *testing.T) {
 	if err := json.Unmarshal(response, &task); err != nil || task.ID != "t" || task.State != Ready || task.Revision != 1 {
 		t.Fatalf("task response: %+v %v", task, err)
 	}
-	if err := s.RemoveMember(ctx, "p", "u"); err != nil {
-		t.Fatal(err)
-	}
+	addCoOwner(t, s, "p")
+	removeMember(t, s, "p", "u")
 	for _, hash := range []string{"hash", "different hash"} {
 		response, err = s.Do(ctx, "u", "change", hash, &Scope{ProjectID: "p"}, fn)
 		if !errors.Is(err, ErrNotMember) || response != nil || calls != 1 {
@@ -222,9 +221,8 @@ func TestRemovingMembershipPreservesEvidenceForRemainingMembers(t *testing.T) {
 	if err := s.AppendEvent(ctx, "u", Event{Attempt: "a", Seq: 1, Payload: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemoveMember(ctx, "p", "u"); err != nil {
-		t.Fatal(err)
-	}
+	addCoOwner(t, s, "p")
+	removeMember(t, s, "p", "u")
 	if _, err := s.Task(ctx, "u", "t"); !errors.Is(err, ErrNotMember) {
 		t.Fatal(err)
 	}
@@ -237,7 +235,8 @@ func TestRemovingMembershipPreservesEvidenceForRemainingMembers(t *testing.T) {
 	if task, err := s.Task(ctx, "remaining", "t"); err != nil || task.CreatedBy != "u" {
 		t.Fatalf("remaining read: %+v %v", task, err)
 	}
-	if events, err := s.Events(ctx, "remaining", "a", 0); err != nil || len(events) != 1 {
+	// The guarded removal cancels the removed actor's attempt after the evidence it keeps.
+	if events, err := s.Events(ctx, "remaining", "a", 0); err != nil || len(events) != 2 || events[0].Seq != 1 || string(events[0].Payload) != `{}` || events[1].Kind != "cancel" {
 		t.Fatalf("remaining events: %+v %v", events, err)
 	}
 }
@@ -279,9 +278,7 @@ func TestAnAttemptActorMustBeAMemberAtCreation(t *testing.T) {
 	if err := s.CreateAttempt(ctx, attempt); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemoveMember(ctx, "p", "other"); err != nil {
-		t.Fatal(err)
-	}
+	removeMember(t, s, "p", "other")
 	attempt.ID = "after-revocation"
 	if err := s.CreateAttempt(ctx, attempt); !errors.Is(err, ErrNotMember) {
 		t.Fatal(err)
