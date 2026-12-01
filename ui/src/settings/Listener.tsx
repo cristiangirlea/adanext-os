@@ -1,16 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import type { AdaClient, ListenerStatus } from "../client/api";
+import type { AdaClient, ListenerIssuance, ListenerStatus } from "../client/api";
 import { effectAttrs } from "../motion/effects";
 import { BusyButton, Skeleton } from "../motion/parts";
 import { ErrorLine, shown, type Shown } from "../workspace/errors";
+import { NoticeList, When } from "./Notices";
 
 // The owner's network listener: where the shared UI is served on the owner's network, and the
 // certificate it serves with. Only the desktop reaches these routes, as with the accounts.
 
-function When({ iso }: { iso: string }) {
-  const date = new Date(iso);
-  return <time dateTime={iso}>{Number.isNaN(date.getTime()) ? iso : date.toLocaleString()}</time>;
-}
+// The zone id adad and the bridge take: 32 hex characters.
+const zonePattern = /^[0-9A-Fa-f]{32}$/;
+const issuanceText: Record<ListenerIssuance["state"], string> = {
+  off: "Off",
+  idle: "Waiting for the next renewal",
+  issuing: "Issuing a certificate",
+  failed: "The last try failed",
+};
 
 export function Listener({ client, onClose }: { client: AdaClient; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -20,6 +25,7 @@ export function Listener({ client, onClose }: { client: AdaClient; onClose: () =
   const [enabled, setEnabled] = useState(false);
   const [address, setAddress] = useState("");
   const [name, setName] = useState("");
+  const [zone, setZone] = useState("");
 
   useLayoutEffect(() => {
     const el = dialog.current;
@@ -41,6 +47,7 @@ export function Listener({ client, onClose }: { client: AdaClient; onClose: () =
     setEnabled(next.enabled);
     setAddress(next.address);
     setName(next.name);
+    setZone(next.issuance?.zone_id ?? "");
   };
 
   // Reads the status; a failed read is shown with a way to try again.
@@ -95,10 +102,26 @@ export function Listener({ client, onClose }: { client: AdaClient; onClose: () =
       if (next !== null) show(next, false);
     });
 
+  // Fields stay as typed: the token changes only the issuance, the zone field shows adad's.
+  const installToken = () =>
+    void act("token", async () => {
+      const next = await client.installDnsToken(zone.trim());
+      if (next === null) return;
+      show(next, false);
+      setZone(next.issuance?.zone_id ?? zone);
+    });
+  const removeToken = () =>
+    void act("remove-token", async () => {
+      show(await client.removeDnsToken(), false);
+    });
+
   const idle = busy === "";
   // Nothing changes before the first read: neither a save of empty fields nor an install.
   const ready = idle && status !== null;
   const certificate = status?.certificate ?? null;
+  const issuance = status?.issuance ?? null;
+  const zoneValid = zonePattern.test(zone.trim());
+  const tokenInstalled = issuance !== null && issuance.token_installed_at !== "";
 
   return (
     <dialog
@@ -172,8 +195,54 @@ export function Listener({ client, onClose }: { client: AdaClient; onClose: () =
           </BusyButton>
         </section>
 
+        <section aria-labelledby="listener-issuance">
+          <h3 id="listener-issuance">Certificate from Let's Encrypt</h3>
+          <p className="hint">
+            Ada can get and renew the certificate itself, proving the name through a DNS record. Give it the zone's id and a file holding an API token limited to editing that zone's DNS records; Ada keeps its own owner-only copy and never shows it.
+          </p>
+          <label>
+            Zone id
+            <input
+              type="text"
+              value={zone}
+              placeholder="32 hexadecimal characters"
+              spellCheck={false}
+              autoComplete="off"
+              disabled={!idle}
+              aria-invalid={zone.trim() !== "" && !zoneValid}
+              onChange={(e) => setZone(e.target.value)}
+            />
+          </label>
+          {zone.trim() !== "" && !zoneValid && <p className="hint">The zone id is 32 hexadecimal characters.</p>}
+          <div>
+            <BusyButton busy={busy === "token"} className="quiet" disabled={!ready || !zoneValid} onClick={installToken}>
+              Choose token file…
+            </BusyButton>{" "}
+            <BusyButton busy={busy === "remove-token"} className="quiet" disabled={!ready || !tokenInstalled} onClick={removeToken}>
+              Remove token
+            </BusyButton>
+          </div>
+          {issuance !== null && (
+            <dl className="issuance" aria-label="Issuance">
+              <dt>State</dt>
+              <dd>{issuanceText[issuance.state] ?? issuance.state}</dd>
+              <dt>Token</dt>
+              <dd>{tokenInstalled ? <>Installed <When iso={issuance.token_installed_at} /></> : "Not installed"}</dd>
+              <dt>Last success</dt>
+              <dd>{issuance.last_success === "" ? "None yet" : <When iso={issuance.last_success} />}</dd>
+              <dt>Next renewal</dt>
+              <dd>{issuance.next_renewal === "" ? "Not scheduled" : <When iso={issuance.next_renewal} />}</dd>
+            </dl>
+          )}
+          {issuance !== null && <NoticeList notices={issuance.notices} />}
+        </section>
+
         <p className="hint" role="note">
-          The name, such as home.adanext.si, must resolve to the address on your own network. The certificate comes from files for now: a PEM certificate chain and its private key, which Ada copies into its own configuration. The listener serves HTTPS only and never serves plain HTTP.
+          If a computer on your network cannot open https://home.adanext.si, its router or resolver may drop public answers that hold private addresses. Add an entry for home.adanext.si and preview.home.adanext.si with this computer's address to the router's local DNS, or to each computer's hosts file; the certificate stays valid.
+        </p>
+
+        <p className="hint" role="note">
+          The name, such as home.adanext.si, must resolve to the address on your own network. The certificate comes from Let's Encrypt, or from files: a PEM certificate chain and its private key, which Ada copies into its own configuration. The listener serves HTTPS only and never serves plain HTTP.
         </p>
       </div>
     </dialog>

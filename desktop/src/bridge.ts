@@ -47,6 +47,9 @@ export interface BridgeOptions {
   // Opens the native file dialogs for the listener's certificate and key: their paths, or null
   // when the owner cancelled one. The paths go to adad and never to the renderer.
   chooseCertificate?: (event: BridgeEvent) => Promise<{ certificate: string; key: string } | null>;
+  // Opens the native file dialog for the DNS token: its path, or null when cancelled. Like the
+  // certificate's, the path goes to adad and never to the renderer.
+  chooseDnsToken?: (event: BridgeEvent) => Promise<string | null>;
   now?: () => number;
 }
 
@@ -75,6 +78,8 @@ const maxSecretReason = 1 << 10;
 const maxAccountName = 64;
 // adad checks the listener's address and name; a host name is at most 253 bytes.
 const maxListenerField = 255;
+// The DNS zone's id, as the owner copies it from the zone's overview.
+const zonePattern = /^[0-9A-Fa-f]{32}$/;
 
 function refused(code: string, message: string): BridgeResult<never> {
   return { ok: false, error: { code, status: 0, message } };
@@ -336,6 +341,14 @@ export function createBridge(options: BridgeOptions): Bridge {
     return forward({ method: "PUT", path: "/v1/listener/certificate", body: { certificate: chosen.certificate, key: chosen.key } });
   };
 
+  const installDnsToken = async (event: BridgeEvent, zoneId: string): Promise<BridgeResult<unknown>> => {
+    if (!options.chooseDnsToken) return refused("malformed_call", "this shell has no token dialog");
+    const chosen: unknown = await options.chooseDnsToken(event);
+    if (chosen === null) return { ok: true, value: null };
+    if (!isLocalFolder(chosen)) return refused("malformed_call", "the token file must be a local absolute path");
+    return forward({ method: "PUT", path: "/v1/listener/dns-token", body: { path: chosen, zone_id: zoneId } });
+  };
+
   const subscribe = (event: BridgeEvent, subId: string, attemptId: string): BridgeResult<null> => {
     const sender = event.sender;
     const k = key(sender.id, subId);
@@ -507,6 +520,13 @@ export function createBridge(options: BridgeOptions): Bridge {
         case "installListenerCertificate":
           if (args.length !== 0) return bad();
           return installCertificate(event);
+        case "installDnsToken":
+          // The zone is checked before the dialog opens, so a typo never costs a pick.
+          if (args.length !== 1 || typeof args[0] !== "string" || !zonePattern.test(args[0])) return bad();
+          return installDnsToken(event, args[0]);
+        case "removeDnsToken":
+          if (args.length !== 0) return bad();
+          return forward({ method: "DELETE", path: "/v1/listener/dns-token" });
         case "listProjects":
           if (args.length !== 0) return bad();
           return forward({ method: "GET", path: "/v1/projects", limit: listingLimit });

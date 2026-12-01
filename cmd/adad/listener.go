@@ -44,6 +44,33 @@ type webListener struct {
 	settingBad bool // the saved setting exists but could not be read
 	// startFailed is why the start could not even read the setting; nil once a save succeeds.
 	startFailed *api.ListenerError
+	acme        *issuer                                 // the certificate's issuance; nil without one
+	shownView   atomic.Pointer[api.ListenerCertificate] // l.shown, for reads that must not wait on mu
+	stopIssue   context.CancelFunc                      // ends the issuer's loop; nil while it does not run
+	issueDone   chan struct{}                           // closed as the issuer's loop returns
+}
+
+// useIssuer has i issue and renew the listener's certificate; call it before start.
+func (l *webListener) useIssuer(i *issuer) {
+	l.acme = i
+	i.served = l.pair.Load
+	i.install = l.installIssued
+}
+
+// startIssuance runs the issuer's loop until the listener closes.
+func (l *webListener) startIssuance() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.acme == nil || l.closed || l.stopIssue != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	l.stopIssue, l.issueDone = cancel, done
+	go func() {
+		defer close(done)
+		l.acme.loop(ctx)
+	}()
 }
 
 func newWebListener(dir string, clock func() time.Time, handler func(name, origin string) http.Handler, log io.Writer) *webListener {
@@ -117,7 +144,10 @@ func (l *webListener) Status() api.ListenerStatus {
 
 func (l *webListener) statusLocked() api.ListenerStatus {
 	s := l.setting
-	status := api.ListenerStatus{Enabled: s.Enabled, Address: s.Address, Name: s.Name, Origin: api.ListenerOrigin(s.Name, s.Address), State: "off", Certificate: l.shown}
+	status := api.ListenerStatus{Enabled: s.Enabled, Address: s.Address, Name: s.Name, Origin: api.ListenerOrigin(s.Name, s.Address), State: "off", Certificate: l.shown, Issuance: api.ListenerIssuance{State: "off"}}
+	if l.acme != nil {
+		status.Issuance = l.acme.status(l.shown)
+	}
 	off := func(reason, message string) api.ListenerStatus {
 		status.Reason, status.Message = reason, message
 		return status
@@ -188,25 +218,72 @@ func (l *webListener) InstallCertificate(_ context.Context, certPath, keyPath st
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if err := l.installLocked(certPEM, keyPEM); err != nil {
+		return api.ListenerStatus{}, err
+	}
+	return l.statusLocked(), nil
+}
+
+// installIssued installs a pair the issuer obtained, as an install from files does.
+func (l *webListener) installIssued(certPEM, keyPEM []byte) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.installLocked(certPEM, keyPEM)
+}
+
+// installLocked checks the pair, writes it into its own directory and swaps it in.
+func (l *webListener) installLocked(certPEM, keyPEM []byte) error {
 	if l.closed {
-		return api.ListenerStatus{}, api.ErrListenerStopped
+		return api.ErrListenerStopped
 	}
 	if _, _, fail := checkPair(certPEM, keyPEM, l.setting.Name, l.clock()); fail != nil {
-		return api.ListenerStatus{}, fail
+		return fail
 	}
 	p, err := l.pairs.install(certPEM, keyPEM, l.setting.Name, l.clock())
 	if err != nil {
-		return api.ListenerStatus{}, err
+		return err
 	}
 	if l.server != nil && l.failure == nil && p.check(l.setting.Name, l.clock()) == nil {
 		// Only the pointer changes: open connections keep their pair, new handshakes get this one.
 		l.pair.Store(p)
 		l.shown = &p.info
+		l.shownView.Store(l.shown)
 	} else {
 		l.evaluateLocked()
 	}
 	l.pairs.removeStale()
-	return l.statusLocked(), nil
+	return nil
+}
+
+var errNoIssuer = errors.New("this coordinator issues no certificates")
+
+// InstallDNSToken copies the token file the owner chose, with the zone id, and turns issuance on
+// once the listener has a name and an address.
+func (l *webListener) InstallDNSToken(_ context.Context, path, zoneID string) (api.ListenerStatus, error) {
+	if l.stopped() {
+		return api.ListenerStatus{}, api.ErrListenerStopped
+	}
+	if l.acme == nil {
+		return api.ListenerStatus{}, errNoIssuer
+	}
+	if err := l.acme.installToken(path, zoneID); err != nil {
+		return api.ListenerStatus{}, err
+	}
+	return l.Status(), nil
+}
+
+// RemoveDNSToken removes the token and the zone id, which turns issuance off.
+func (l *webListener) RemoveDNSToken(context.Context) (api.ListenerStatus, error) {
+	if l.stopped() {
+		return api.ListenerStatus{}, api.ErrListenerStopped
+	}
+	if l.acme == nil {
+		return api.ListenerStatus{}, errNoIssuer
+	}
+	if err := l.acme.removeToken(); err != nil {
+		return api.ListenerStatus{}, err
+	}
+	return l.Status(), nil
 }
 
 // evaluateLocked stops the running listener, loads the pair again and starts a listener when the
@@ -216,7 +293,11 @@ func (l *webListener) evaluateLocked() {
 	p, shown, fail := l.pairs.load(l.setting.Name, l.clock())
 	l.pair.Store(p)
 	l.shown, l.failure = shown, fail
+	l.shownView.Store(shown)
 	s := l.setting
+	if l.acme != nil {
+		l.acme.setListener(s.Name, s.Address)
+	}
 	if l.closed || !s.Enabled || s.Address == "" || s.Name == "" || fail != nil {
 		return
 	}
@@ -300,7 +381,22 @@ func (l *webListener) stopped() bool {
 // Close stops the listener for good, as the coordinator stops.
 func (l *webListener) Close() {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	l.closed = true
 	l.stopLocked()
+	stop, done := l.stopIssue, l.issueDone
+	l.mu.Unlock()
+	// Waited for outside the lock: an issuance ending may be installing its pair.
+	if stop != nil {
+		stop()
+		<-done
+	}
+}
+
+// Notices are the issuance's notices, read without the listener's lock, which a reconfigure holds
+// while the old server stops.
+func (l *webListener) Notices() []api.Notice {
+	if l.acme == nil {
+		return []api.Notice{}
+	}
+	return l.acme.status(l.shownView.Load()).Notices
 }

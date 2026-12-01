@@ -19,12 +19,24 @@ type fakeListener struct {
 	err       error
 	settings  []ListenerSetting
 	installed [][2]string
+	tokens    [][2]string   // each token install's path and zone id
+	removed   int           // the token removals
+	held      chan struct{} // while open, Status waits, as on a listener whose lock is held
 }
 
 func (l *fakeListener) Status() ListenerStatus {
+	if l.held != nil {
+		<-l.held
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.status
+}
+
+func (l *fakeListener) Notices() []Notice {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.status.Issuance.Notices
 }
 
 func (l *fakeListener) Configure(_ context.Context, s ListenerSetting) (ListenerStatus, error) {
@@ -38,6 +50,20 @@ func (l *fakeListener) InstallCertificate(_ context.Context, cert, key string) (
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.installed = append(l.installed, [2]string{cert, key})
+	return l.status, l.err
+}
+
+func (l *fakeListener) InstallDNSToken(_ context.Context, path, zone string) (ListenerStatus, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.tokens = append(l.tokens, [2]string{path, zone})
+	return l.status, l.err
+}
+
+func (l *fakeListener) RemoveDNSToken(context.Context) (ListenerStatus, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.removed++
 	return l.status, l.err
 }
 
@@ -78,7 +104,10 @@ func TestTheOwnerReadsAndSetsTheListener(t *testing.T) {
 			t.Fatalf("%s = %v in %s", k, got[k], r.body)
 		}
 	}
-	if len(got) != 8 {
+	if !strings.Contains(string(r.body), `"issuance":{"enabled":false,"zone_id":"","token_installed_at":"","state":"","last_success":"","next_renewal":"","notices":[]}`) {
+		t.Fatalf("issuance: %s", r.body)
+	}
+	if len(got) != 9 {
 		t.Fatalf("fields: %s", r.body)
 	}
 	l.status.Certificate = &ListenerCertificate{Names: []string{"home.adanext.si"}, NotBefore: "2026-11-01T00:00:00Z", NotAfter: "2027-01-30T00:00:00Z", SHA256: "ab"}
@@ -223,5 +252,108 @@ func TestAStoppedListenerAnswersShuttingDown(t *testing.T) {
 		if r := localCall(t, h, "PUT", c.path, c.body); r.status != 503 || r.code(t) != "shutting_down" {
 			t.Fatalf("%s: %d %s", c.path, r.status, r.body)
 		}
+	}
+}
+
+func TestTheOwnerInstallsAndRemovesTheDNSTokenFromAFileWithAZoneID(t *testing.T) {
+	f := newNetFixture(t)
+	notice := Notice{ID: "n1", Kind: "renewal_failed", At: "2026-12-01T10:00:00Z", Step: "dns_create", NextRetry: "2026-12-01T11:00:00Z", Message: "Creating the challenge record failed."}
+	l := &fakeListener{status: ListenerStatus{Issuance: ListenerIssuance{Enabled: true, ZoneID: strings.Repeat("ab", 16), TokenInstalledAt: "2026-12-01T09:00:00Z", State: "failed", Notices: []Notice{notice}}}}
+	h := listenerChannel(f, "local", l)
+	path := filepath.Join(t.TempDir(), "token.txt")
+	zone := strings.Repeat("0f", 16)
+	r := localCall(t, h, "PUT", "/v1/listener/dns-token", `{"path":"`+jsonPath(path)+`","zone_id":"`+zone+`"}`)
+	want := `"issuance":{"enabled":true,"zone_id":"` + strings.Repeat("ab", 16) + `","token_installed_at":"2026-12-01T09:00:00Z","state":"failed","last_success":"","next_renewal":"","notices":[{"id":"n1","kind":"renewal_failed","at":"2026-12-01T10:00:00Z","step":"dns_create","next_retry":"2026-12-01T11:00:00Z","message":"Creating the challenge record failed."}]}`
+	if r.status != 200 || !strings.Contains(string(r.body), want) || len(l.tokens) != 1 || l.tokens[0] != [2]string{path, zone} {
+		t.Fatalf("PUT: %d %s, installed %v", r.status, r.body, l.tokens)
+	}
+	if r := localCall(t, h, "DELETE", "/v1/listener/dns-token", ""); r.status != 200 || l.removed != 1 {
+		t.Fatalf("DELETE: %d %s, removed %d", r.status, r.body, l.removed)
+	}
+}
+
+func TestADNSTokenInstallNeedsAnAbsolutePathAndAZoneIDOfThirtyTwoHexCharacters(t *testing.T) {
+	f := newNetFixture(t)
+	l := &fakeListener{}
+	h := listenerChannel(f, "local", l)
+	path := jsonPath(filepath.Join(t.TempDir(), "token.txt"))
+	zone := strings.Repeat("a", 32)
+	for _, body := range []string{``, `{}`, `{"path":"token.txt","zone_id":"` + zone + `"}`, `{"path":"` + path + `"}`, `{"zone_id":"` + zone + `"}`, `{"path":"` + path + `","zone_id":"` + zone + `","x":1}`, `{"path":"\\\\host\\share\\t","zone_id":"` + zone + `"}`} {
+		if r := localCall(t, h, "PUT", "/v1/listener/dns-token", body); r.status != 400 || r.code(t) != "bad_request" {
+			t.Fatalf("%s: %d %s", body, r.status, r.body)
+		}
+	}
+	for _, bad := range []string{"", strings.Repeat("a", 31), strings.Repeat("a", 33), strings.Repeat("g", 32), strings.Repeat("a", 30) + " a"} {
+		r := localCall(t, h, "PUT", "/v1/listener/dns-token", `{"path":"`+path+`","zone_id":"`+bad+`"}`)
+		if r.status != 400 || r.code(t) != "zone_invalid" || r.json(t)["message"] == "" {
+			t.Fatalf("zone %q: %d %s", bad, r.status, r.body)
+		}
+	}
+	if len(l.tokens) != 0 {
+		t.Fatalf("the control was reached: %v", l.tokens)
+	}
+	// Cloudflare shows zone ids in lower case; a pasted upper-case one is the same id.
+	if r := localCall(t, h, "PUT", "/v1/listener/dns-token", `{"path":"`+path+`","zone_id":"`+strings.Repeat("AB", 16)+`"}`); r.status != 200 || len(l.tokens) != 1 || l.tokens[0][1] != strings.Repeat("ab", 16) {
+		t.Fatalf("upper case: %d %s, %v", r.status, r.body, l.tokens)
+	}
+}
+
+func TestADNSTokenRefusalCarriesItsCodeAndAnotherFailureNoDetail(t *testing.T) {
+	f := newNetFixture(t)
+	path := jsonPath(filepath.Join(t.TempDir(), "token.txt"))
+	body := `{"path":"` + path + `","zone_id":"` + strings.Repeat("a", 32) + `"}`
+	for _, code := range []string{"token_invalid", "zone_invalid"} {
+		l := &fakeListener{err: &ListenerError{Code: code, Message: "The check named " + code + " failed."}}
+		r := localCall(t, listenerChannel(f, "local", l), "PUT", "/v1/listener/dns-token", body)
+		if r.status != 400 || r.code(t) != code || r.json(t)["message"] != "The check named "+code+" failed." {
+			t.Fatalf("%s: %d %s", code, r.status, r.body)
+		}
+	}
+	l := &fakeListener{err: errors.New("open C:\\secret\\token: denied")}
+	for _, c := range []struct{ method, body string }{{"PUT", body}, {"DELETE", ""}} {
+		if r := localCall(t, listenerChannel(f, "local", l), c.method, "/v1/listener/dns-token", c.body); r.status != 500 || strings.Contains(string(r.body), "secret") {
+			t.Fatalf("%s another failure: %d %s", c.method, r.status, r.body)
+		}
+	}
+	stopped := &fakeListener{err: ErrListenerStopped}
+	for _, c := range []struct{ method, body string }{{"PUT", body}, {"DELETE", ""}} {
+		if r := localCall(t, listenerChannel(f, "local", stopped), c.method, "/v1/listener/dns-token", c.body); r.status != 503 || r.code(t) != "shutting_down" {
+			t.Fatalf("%s stopped: %d %s", c.method, r.status, r.body)
+		}
+	}
+}
+
+func TestTheDNSTokenRoutesAreTheOwnersAndNeedAControl(t *testing.T) {
+	f := newNetFixture(t)
+	f.exec(t, "INSERT INTO users(id,name,created) VALUES('vera','Vera','now')")
+	body := `{"path":"` + jsonPath(filepath.Join(t.TempDir(), "t")) + `","zone_id":"` + strings.Repeat("a", 32) + `"}`
+	l := &fakeListener{}
+	for _, c := range []struct{ method, body string }{{"PUT", body}, {"DELETE", ""}} {
+		if r := localCall(t, listenerChannel(f, "vera", l), c.method, "/v1/listener/dns-token", c.body); r.status != 403 || r.code(t) != "forbidden" {
+			t.Fatalf("%s by another account: %d %s", c.method, r.status, r.body)
+		}
+		if r := localCall(t, listenerChannel(f, "local", nil), c.method, "/v1/listener/dns-token", c.body); r.status != 503 || r.code(t) != "listener_unavailable" {
+			t.Fatalf("%s without a control: %d %s", c.method, r.status, r.body)
+		}
+	}
+	if len(l.tokens) != 0 || l.removed != 0 {
+		t.Fatal("the control was reached")
+	}
+}
+
+func TestTheDNSTokenRoutesAreRefusedOnTheNetworkAsLocalOnly(t *testing.T) {
+	l := &fakeListener{}
+	f := newWebFixture(t, testUI, func(e *Execution) { e.Listener = l })
+	owner := f.mustEnroll(t, f.newCode(t, "local"), newSoftKey(t))
+	for _, c := range []struct {
+		method string
+		body   any
+	}{{"PUT", map[string]any{"path": "/etc/token", "zone_id": strings.Repeat("a", 32)}}, {"DELETE", nil}} {
+		if r := f.call(t, c.method, "/v1/listener/dns-token", owner, c.body); r.status != 403 || r.code(t) != "local_only" {
+			t.Fatalf("%s: %d %s", c.method, r.status, r.body)
+		}
+	}
+	if len(l.tokens) != 0 || l.removed != 0 {
+		t.Fatal("the control was reached")
 	}
 }

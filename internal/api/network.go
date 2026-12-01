@@ -101,6 +101,8 @@ var (
 		"GET /v1/experience",
 		"POST /v1/projects/inspect",
 		"POST /v1/projects",
+		"PUT /v1/listener/dns-token",
+		"DELETE /v1/listener/dns-token",
 	}
 	// networkOwner are served to the coordinator owner account's session; any other account's
 	// is refused with not_on_network until a later slice opens them to other users.
@@ -274,6 +276,10 @@ func (n *network) authenticate(r *http.Request) (store.Session, bool, error) {
 	now := n.clock()
 	if sess, ok, err = n.live(r.Context(), sess, now); !ok || err != nil {
 		return store.Session{}, false, err
+	}
+	// An open page's poll is not a use: it may only withhold the refresh.
+	if r.Header.Get("Ada-Poll") == "1" {
+		return sess, true, nil
 	}
 	if last, err := time.Parse(time.RFC3339Nano, sess.LastUsed); err == nil && now.Sub(last) >= sessionTouch {
 		// A session revoked since it was read is gone; a newer use another request wrote stays.
@@ -907,7 +913,17 @@ func (n *network) account(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	writeJSON(w, 200, n.self(a))
+	notices := []Notice{}
+	if n.h.isOwner(a.ID) && n.h.exec.Listener != nil {
+		notices = append(notices, n.h.exec.Listener.Notices()...)
+	}
+	writeJSON(w, 200, accountWithNotices{n.self(a), notices})
+}
+
+// accountWithNotices is the signed-in account with the owner's certificate notices, [] for anyone else.
+type accountWithNotices struct {
+	selfJSON
+	Notices []Notice `json:"notices"`
 }
 
 func (n *network) accountSessions(w http.ResponseWriter, r *http.Request) {

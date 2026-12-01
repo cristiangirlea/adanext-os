@@ -11,7 +11,7 @@ are in `docs/backlog.md`.
 | M2 Durable coordinator | implemented | M2.1 to M2.4c merged, the last as #76 (`4ef4e5c`, 2026-10-16); follow-ups #82, #88, #94, #96, #101, #103, #107 and #111 (the last 2026-10-25); M2.1 verified | The open follow-up issues from the M2 reviews |
 | M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | Open: #83 (a repository in OneDrive with online-only metadata) |
 | M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's demonstrations on Windows and Ubuntu (#124, open; owner action 13). The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
-| M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
+| M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
 | M4c Editor integration | not started | `docs/backlog.md` (#93); #91 and #92 open | After M4 (decisions log, 2026-10-18) |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
 | M5 VMware execution | not started | | Packer and VM storage location, see below |
@@ -2368,6 +2368,62 @@ Evidence, left for the supervisor:
   get Modify on `E:\`'s folders through Authenticated Users, which weakens the boundary they are
   meant to give. Whether other users' tasks run in such accounts or in Linux containers is to be
   settled before M4b.6.
+
+- **2026-12-01, M4b.8's issuance details (#178).** These are the details #8 and the backlog entry
+  left open.
+  - **The token arrives as a file,** like the certificate.
+    - The desktop's main process opens the dialog. The path goes to `PUT /v1/listener/dns-token`
+      and never reaches the renderer.
+    - `adad` copies the trimmed token, 20 to 200 characters of `[A-Za-z0-9_-]`, owner-only to
+      `config/acme/cloudflare.token`.
+    - The owner also types the zone id, 32 hex characters. A token scoped to the zone's DNS cannot
+      look the zone up, and the client makes no call other than the challenge record's list,
+      create and delete.
+  - **ACME** uses `golang.org/x/crypto/acme`, already a dependency.
+    - The account key and each certificate's key are ECDSA P-256.
+    - The account key lives in `config/acme/account.key`, owner-only.
+    - The issued pair is installed through M4b.3's pair store and pointer files.
+  - **Propagation.** After the create call, `adad` waits, at most 2 minutes, until a lookup of the
+    challenge name through `1.1.1.1` returns the TXT value. Only then is the challenge accepted.
+  - **State.** The challenge intents are a store table (migration 0017). The renewal state lives
+    in `config/acme/state.json`: last success, last failure, backoff and next try. A restart keeps
+    the backoff and the failure's notice.
+  - **Notices** have a kind, a time, the failed step, the next retry and a message:
+    - `renewal_failed`, from the failure until the next success, or until a valid pair that is
+      not yet due is installed from files, which also clears the stored failure (a
+      `token_refused` one too, so a broken token shows again at renewal) but keeps the backoff
+      level;
+    - `expiry_warning`, from 14 days before expiry;
+    - `cleanup_pending`, while an intent stays open. A tried intent is also held off in memory
+      until its next retry, with the backoff still growing, so a store that refuses writes cannot
+      make cleanup repeat every second;
+    - `foreign_record`, a TXT value no intent holds. The challenge name is listed at start and
+      again hourly while one is noted, so the notice survives a restart and clears once the
+      record is gone;
+    - `token_refused`, a token file that could not be used: readable by others, missing, or not
+      a token.
+
+    They reach the desktop through `GET /v1/listener`, and the owner's web session through
+    `GET /v1/account`.
+  - **Background reads.** A request with `Ada-Poll: 1` is served without touching the session's
+    last use, so an open page reading every minute still lets the session end after 8 idle hours.
+    The header can only withhold that refresh.
+  - **Waits.** No wait in the issuer is longer than an hour. A long timer stops counting while a
+    host sleeps, so the loop reads the clock again at least hourly.
+  - **A renamed host.** An intent for a host name that is no longer configured stays open with no
+    call made. The client touches only the current host's challenge record, so its
+    `cleanup_pending` notice names the record for the owner to delete at the DNS provider. It
+    closes by itself if that name comes back. Intents also record their zone, so an intent left in
+    an earlier zone is set aside the same way. Only the provider's own record-missing answer counts
+    as a confirmed deletion, not any 404.
+  - **Short certificates.** #8's rule, read exactly: a lifetime of 60 days or more renews 30 days
+    before expiry, so a 90-day certificate renews at day 60. A shorter one renews at the earlier of
+    that and half its lifetime. When 30 days before expiry falls before the start, it renews at
+    half the lifetime, so a 6-day certificate renews at day 3.
+
+  Reason: keeping the token out of the renderer follows the certificate install of M4b.3. The zone
+  id avoids widening the token or the client's calls. A durable backoff keeps a restart from
+  turning a failing renewal into a burst of orders against Let's Encrypt's limits.
 
 ## Owner actions pending
 

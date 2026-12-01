@@ -3,7 +3,7 @@ import { AdaError, type Account, type BridgeApi, type Member, type ListenerStatu
 import { createBridgeClient } from "./bridge";
 
 const account: Account = { id: "u1", name: "sam", owner: false, disabled: false, password_allowed: false, credentials: 0, sessions: 0, created: "" };
-const listenerOff: ListenerStatus = { enabled: false, address: "", name: "", origin: "", state: "off", reason: "disabled", message: "The network listener is turned off.", certificate: null };
+const listenerOff: ListenerStatus = { enabled: false, address: "", name: "", origin: "", state: "off", reason: "disabled", message: "The network listener is turned off.", certificate: null, issuance: { enabled: false, zone_id: "", token_installed_at: "", state: "off", last_success: "", next_renewal: "", notices: [] } };
 const member: Member = { user: "u1", name: "sam", role: "owner", added: "" };
 const task: Task = { id: "t1", project: "p", created_by: "local", objective: "o", criteria: "", state: "draft", revision: 0, created: "", updated: "", attempt: null };
 
@@ -60,6 +60,8 @@ function fakeBridge(overrides: Partial<BridgeApi> = {}): BridgeApi {
     listener: async () => ({ ok: true, value: listenerOff }),
     setListener: async () => ({ ok: false, error: { code: "name_invalid", status: 400, message: "the name must be a lowercase host name" } }),
     installListenerCertificate: async () => ({ ok: true, value: null }),
+    installDnsToken: async () => ({ ok: false, error: { code: "token_invalid", status: 400, message: "the token must be 20 to 200 letters, digits, dashes or underscores" } }),
+    removeDnsToken: async () => ({ ok: true, value: listenerOff }),
     listProjects: async () => ({ ok: true, value: [{ id: "p", name: "repo", role: "owner", created: "", default_mode: "readonly" }] }),
     ...overrides,
   };
@@ -198,6 +200,33 @@ describe("bridge adapter", () => {
     expect((refused as AdaError).message).toBe("the name must be a lowercase host name");
     install(fakeBridge());
     expect(await createBridgeClient().installListenerCertificate()).toBeNull();
+  });
+
+  it("forwards the DNS token methods with only the zone id and hands back their values and refusals", async () => {
+    const seen: [string, unknown[]][] = [];
+    const zone = "0123456789abcdef0123456789abcdef";
+    install(
+      fakeBridge({
+        installDnsToken: async (...args: unknown[]) => {
+          seen.push(["installDnsToken", args]);
+          return { ok: true as const, value: null };
+        },
+        removeDnsToken: async (...args: unknown[]) => {
+          seen.push(["removeDnsToken", args]);
+          return { ok: true as const, value: listenerOff };
+        },
+      }),
+    );
+    const client = createBridgeClient();
+    expect(await client.installDnsToken(zone)).toBeNull();
+    expect(await client.removeDnsToken()).toEqual(listenerOff);
+    expect(seen).toEqual([
+      ["installDnsToken", [zone]],
+      ["removeDnsToken", []],
+    ]);
+    install(fakeBridge());
+    await expect(createBridgeClient().installDnsToken(zone)).rejects.toMatchObject({ code: "token_invalid", status: 400 });
+    await expect(createBridgeClient().pollAccount()).rejects.toMatchObject({ code: "network_only" });
   });
 
   it("forwards the decision, the stop and the membership methods with their arguments", async () => {
