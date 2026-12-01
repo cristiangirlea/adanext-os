@@ -583,7 +583,9 @@ Evidence, left for the supervisor:
   agent's change; one file changed (`sum.js`); accepted commit `bd423509`; Playwright `1 passed`.
   The eight screenshots and `results.json` are in `docs/evidence/m4.5-windows/`, each screenshot
   also looked at by hand: no e-mail address, name, home path or account detail (the checks screen
-  names environment variables, never their values).
+  names environment variables, never their values). A commit after the run makes the guard
+  find overlapping addresses too (an exempt one can no longer hide a real one it shares an end
+  with); it changes nothing the run depended on, since no screen held an `@`.
 
   Two earlier runs that day failed and led to `cd62f26` and `eb466b9`. In the first, the agent
   tried to commit with its CLI's default co-author trailer; auto mode refused the command, but the

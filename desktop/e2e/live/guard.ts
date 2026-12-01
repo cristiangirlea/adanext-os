@@ -5,7 +5,21 @@ export function liveEnabled(env: Record<string, string | undefined>): boolean {
   return env.ADANEXT_LIVE === "1";
 }
 
-const emailShaped = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const localChar = /[A-Za-z0-9._%+-]/;
+const domainShaped = /^[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+
+// addresses finds the e-mail-shaped text around every "@" on its own, so matches may overlap: an
+// exempt address that shares its end with a real one (x@ada.test@gmail.com) cannot hide it.
+function addresses(text: string): string[] {
+  const found: string[] = [];
+  for (let at = text.indexOf("@"); at >= 0; at = text.indexOf("@", at + 1)) {
+    let start = at;
+    while (start > 0 && localChar.test(text.charAt(start - 1))) start--;
+    const domain = domainShaped.exec(text.slice(at + 1));
+    if (start < at && domain) found.push(text.slice(start, at + 1) + domain[0]);
+  }
+  return found;
+}
 
 // Addresses that can never be personal: the providers' no-reply commit trailers, which an agent's
 // commit command puts in the run's activity, and the reserved top-level domains Ada and the
@@ -28,7 +42,7 @@ function normal(p: string): string {
 // directory and the user's name. It says what kind it found, never the text itself.
 export function personalText(text: string, user = "", home = ""): string[] {
   const found: string[] = [];
-  const emails = (text.match(emailShaped) ?? []).filter(personalAddress).length;
+  const emails = addresses(text).filter(personalAddress).length;
   if (emails) found.push(`${emails} e-mail-shaped text`);
   const lower = normal(text);
   if (home && lower.includes(normal(home))) found.push("the home directory");

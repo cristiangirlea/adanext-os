@@ -69,6 +69,9 @@ describe("the live demonstration", () => {
     // Case does not matter; plus-addressing and other no-reply hosts are still counted.
     expect(personalText("NOREPLY@ANTHROPIC.COM and Fixture@Example.INVALID")).toEqual([]);
     expect(personalText("noreply+x@anthropic.com and 1+someone@users.noreply.github.com")).toEqual(["2 e-mail-shaped text"]);
+    // An exempt address sharing its end with a real one does not hide it.
+    expect(personalText("x@ada.test@gmail.com")).toEqual(["1 e-mail-shaped text"]);
+    expect(personalText("fixture@ada-next.test")).toEqual([]);
   });
 
   it("scans form values and title, placeholder and aria-label attributes as well as the text", () => {
