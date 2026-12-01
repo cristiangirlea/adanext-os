@@ -12,8 +12,6 @@ each change are in `docs/plan.md` and the decisions log of `docs/implementation-
   browses, inspects and imports a repository below one from the browser, and never sends or
   sees a host path. A git-URL import is refused everywhere. A snapshot over the network can take
   untracked files (#168).
-- Serve the shared UI's files with fixed content types, whatever the machine's file associations
-  (#170).
 - Permission decisions: each project has a default mode (`readonly` until the owner raises it).
   A start above it waits for its starter's Allow, and only the launch claim starts an attempt.
   Membership is managed from the desktop. The stop shows other users' work and asks before
@@ -77,13 +75,18 @@ each change are in `docs/plan.md` and the decisions log of `docs/implementation-
 
 ### Fixes and hardening
 
+- Serve the shared UI's files with fixed content types, whatever the machine's file associations
+  (#170).
 - `adad`'s child processes start without a console window on Windows (#146).
 - A check worktree is removed through open directories, so a link swapped in meanwhile is not
   followed. A refused removal is recorded in the attempt's activity (#134, #142, #144).
-- The Windows process broker gets its own time limit (#137, #139). The desktop waits for `adad`'s
+- The Windows process broker gets its own time limit (#137). The desktop waits for `adad`'s
   launcher before counting its start-up wait (#87, #149).
-- The executor: the process tree is killed completely, timing bounds hold on a loaded machine,
-  and cancels race correctly with a launch (#59, #88, #94, #103, #105, #106, #107, #111).
+- The engine gets only the environment the real CLIs need, never an API key or token, and the
+  preparing deadline is a flag (#106).
+- The executor: a forced kill reaches the whole process tree, output after exit and the start
+  request (its model name and lengths) are bounded, and cancels race correctly with a launch
+  (#59, #107, #111).
 - Window, IPC and API follow-ups: handles, accept retries, starts during a stop, and detach edge
   cases (#96, #101).
 - Backups are atomic and never replace an existing file. Sweeps touch only their own staging, and

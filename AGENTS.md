@@ -96,5 +96,5 @@ one here. Keep `GOFLAGS=-p=4`, and cap Vitest and Playwright workers when they a
   comments or docs. Use the configured git identity; check `git config user.email` first.
 - Tests first, seen failing. Files are LF (`.gitattributes`). Secrets are never read, printed or
   committed. Small diffs; don't restyle what you didn't change.
-- A pull request that changes what Ada does adds a line under Unreleased in `CHANGELOG.md`, in its
-  milestone's group, with its own number. Docs-, test- or tooling-only pull requests add none.
+- A pull request that changes what Ada does, or records a decision, adds a line with its number under
+  Unreleased in `CHANGELOG.md`: its milestone's group, or Fixes and hardening for a fix to earlier work.
