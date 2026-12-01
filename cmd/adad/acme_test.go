@@ -39,8 +39,8 @@ func TestIssuanceAgainstAFakeACMEServerInstallsAPairTheListenerServes(t *testing
 	if s.State != "serving" || s.Certificate == nil || s.Issuance.State != "idle" || s.Issuance.LastSuccess != testNow.Format(time.RFC3339) {
 		t.Fatalf("after issuance: %+v %+v", s, s.Issuance)
 	}
-	// A 90-day certificate is renewed at half its lifetime, 45 days in.
-	if s.Issuance.NextRenewal != testNow.Add(45*24*time.Hour).Format(time.RFC3339) {
+	// A 90-day certificate is renewed 30 days before it expires, 60 days in.
+	if s.Issuance.NextRenewal != testNow.Add(60*24*time.Hour).Format(time.RFC3339) {
 		t.Fatalf("next renewal %s", s.Issuance.NextRenewal)
 	}
 	got, err := handshake(t, f.address, f.ca)
@@ -54,7 +54,7 @@ func TestIssuanceAgainstAFakeACMEServerInstallsAPairTheListenerServes(t *testing
 		t.Fatalf("notices %+v", s.Issuance.Notices)
 	}
 	// The account key is made once: a second issuance registers the same key, with a fresh certificate key.
-	f.clock.Advance(45 * 24 * time.Hour)
+	f.clock.Advance(60 * 24 * time.Hour)
 	f.i.runDue(bg)
 	f.acme.mu.Lock()
 	accounts, keys := f.acme.accounts, f.acme.certKeys
@@ -70,7 +70,7 @@ func TestIssuanceAgainstAFakeACMEServerInstallsAPairTheListenerServes(t *testing
 func TestRenewalIsDueThirtyDaysBeforeExpiryOrAtHalfTheLifetimeWhicheverIsFirst(t *testing.T) {
 	for _, c := range []struct {
 		lifetime, due time.Duration
-	}{{90 * 24 * time.Hour, 45 * 24 * time.Hour}, {45 * 24 * time.Hour, 15 * 24 * time.Hour}, {200 * 24 * time.Hour, 100 * 24 * time.Hour}, {6 * 24 * time.Hour, 3 * 24 * time.Hour}} {
+	}{{90 * 24 * time.Hour, 60 * 24 * time.Hour}, {200 * 24 * time.Hour, 170 * 24 * time.Hour}, {60 * 24 * time.Hour, 30 * 24 * time.Hour}, {59 * 24 * time.Hour, 29 * 24 * time.Hour}, {45 * 24 * time.Hour, 15 * 24 * time.Hour}, {6 * 24 * time.Hour, 3 * 24 * time.Hour}} {
 		f := newACMEFixture(t)
 		f.acme.lifetime = c.lifetime
 		f.installToken(t)
@@ -152,17 +152,17 @@ func TestEachFailureIsNoticedWhenItHappensAndExpiryIsWarnedFromFourteenDaysBefor
 	f.acme.lifetime = 100 * 24 * time.Hour
 	f.installToken(t)
 	f.i.runDue(bg)
-	// Half of 100 days: renewal is due at 50, the certificate expires at 100.
+	// 30 days before expiry: renewal is due at 70, the certificate expires at 100.
 	f.acme.set(func(a *fakeACME) { a.failValidation = true })
-	f.clock.Advance(50 * 24 * time.Hour)
+	f.clock.Advance(70 * 24 * time.Hour)
 	f.i.runDue(bg)
 	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].Step != "validation" || failed[0].Message == "" {
-		t.Fatalf("a failure 50 days before expiry: %+v", f.l.Status().Issuance.Notices)
+		t.Fatalf("a failure 30 days before expiry: %+v", f.l.Status().Issuance.Notices)
 	}
 	if w := f.notices("expiry_warning"); len(w) != 0 {
-		t.Fatalf("a warning 50 days before expiry: %+v", w)
+		t.Fatalf("a warning 30 days before expiry: %+v", w)
 	}
-	f.clock.Advance(36*24*time.Hour - time.Second)
+	f.clock.Advance(16*24*time.Hour - time.Second)
 	if w := f.notices("expiry_warning"); len(w) != 0 {
 		t.Fatalf("a warning more than 14 days before expiry: %+v", w)
 	}
@@ -522,8 +522,8 @@ func TestTheIssuanceLoopRunsOnTheInjectedClock(t *testing.T) {
 func TestAWallClockJumpPastTheRenewalIsSeenWithinAnHour(t *testing.T) {
 	f := newACMEFixture(t)
 	timers := runLoop(t, f)
-	// A suspended host: the wall clock moves 45 days while no timer counts.
-	f.clock.Advance(45 * 24 * time.Hour)
+	// A suspended host: the wall clock moves 60 days while no timer counts.
+	f.clock.Advance(60 * 24 * time.Hour)
 	timers.advance(time.Hour)
 	waitFor(t, func() bool { return f.acme.orderCount() == 2 })
 }
@@ -786,7 +786,7 @@ func TestAnAccountKeyReadableByOthersFailsAtTheAccountStepAndIsNotUsed(t *testin
 	f.installToken(t)
 	f.i.runDue(bg)
 	loosen(t, filepath.Join(f.dir, "acme", "account.key"))
-	f.clock.Advance(45 * 24 * time.Hour)
+	f.clock.Advance(60 * 24 * time.Hour)
 	f.i.runDue(bg)
 	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].Step != "account" {
 		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
@@ -806,7 +806,7 @@ func TestAnIssuedPairTheListenerRefusesFailsAtInstallAndTheOldPairIsStillServed(
 			f.installToken(t)
 			f.i.runDue(bg)
 			old := f.l.Status().Certificate.SHA256
-			f.clock.Advance(45 * 24 * time.Hour)
+			f.clock.Advance(60 * 24 * time.Hour)
 			f.acme.set(change)
 			f.i.runDue(bg)
 			failed := f.notices("renewal_failed")
@@ -849,7 +849,7 @@ func TestARealIssuanceFailureReachesTheOwnersNetworkSessionWithNoAttemptOpen(t *
 	}
 	f.installToken(t)
 	f.acme.set(func(a *fakeACME) { a.failOrder = true })
-	f.clock.Advance(45 * 24 * time.Hour)
+	f.clock.Advance(60 * 24 * time.Hour)
 	f.i.runDue(bg)
 	origin := f.l.Status().Origin
 	client := &http.Client{Transport: &http.Transport{
@@ -905,5 +905,124 @@ func TestTheZoneIDIsStoredInLowerCase(t *testing.T) {
 	data, err := readPrivate(filepath.Join(f.dir, "acme", "dns.json"), maxSmallBytes)
 	if err != nil || !strings.Contains(string(data), `"zone_id":"`+f.dns.zone+`"`) {
 		t.Fatalf("dns.json %s, %v", data, err)
+	}
+}
+
+func TestAHangingProviderWithoutAShutdownPutsTheCleanupOnItsBackoff(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.i.cleanupTimeout = 200 * time.Millisecond
+	// A pair from files, so no issuance is due and the next wake is the cleanup's.
+	cert, key := f.ca.valid(t)
+	if _, err := f.l.InstallCertificate(bg, chosen(t, cert), chosen(t, key)); err != nil {
+		t.Fatal(err)
+	}
+	leftover(t, f, "hung", "hung-value", true)
+	if err := f.store.DeferChallengeCleanup(bg, "hung", f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.dns.set(func(d *fakeDNS) { d.hang = true })
+	f.i.cleanupDue(bg)
+	open := f.openIntents(t)
+	if len(open) != 1 || open[0].CleanupAttempts != 2 || open[0].NextCleanupAt != f.clock.Now().Add(2*time.Minute).Format(time.RFC3339Nano) {
+		t.Fatalf("after a hanging pass: %+v", open)
+	}
+	if next := f.i.nextWake(); !next.Equal(f.clock.Now().Add(2 * time.Minute)) {
+		t.Fatalf("the next wake is %s: a retry without backoff", next)
+	}
+}
+
+func TestAnIssuanceThatTimesOutStillDeletesItsChallengeRecord(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.i.issueTimeout = 300 * time.Millisecond
+	f.i.lookupTXT = func(ctx context.Context, string string) ([]string, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	f.i.runDue(bg)
+	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].Step != "propagation" {
+		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
+	}
+	open := f.openIntents(t)
+	if v := f.dns.values(f.dns.name()); len(v) != 0 && (len(open) != 1 || open[0].NextCleanupAt == "") {
+		t.Fatalf("the record %v is left with intents %+v on no timer", v, open)
+	}
+	if len(f.dns.values(f.dns.name())) != 0 || len(open) != 0 {
+		t.Fatalf("records %v, intents %+v", f.dns.values(f.dns.name()), open)
+	}
+}
+
+func TestAnIntentForAHostThatComesBackIsClosedWithoutAnOrderAndItsNoticeFollowsTheName(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	// A pair from files for the host: no renewal is due while it is set.
+	cert, key := f.ca.valid(t)
+	if _, err := f.l.InstallCertificate(bg, chosen(t, cert), chosen(t, key)); err != nil {
+		t.Fatal(err)
+	}
+	// Another name, without an address: issuance is off, so nothing is ordered for it.
+	if _, err := f.l.Configure(bg, api.ListenerSetting{Enabled: true, Name: "other.adanext.si"}); err != nil {
+		t.Fatal(err)
+	}
+	leftover(t, f, "back", "back-value", false)
+	f.i.runDue(bg)
+	if p := f.notices("cleanup_pending"); len(p) != 1 || !strings.Contains(p[0].Message, f.dns.name()) {
+		t.Fatalf("while the other name is set: %+v", f.l.Status().Issuance.Notices)
+	}
+	if _, err := f.l.Configure(bg, api.ListenerSetting{Enabled: true, Address: f.address, Name: testHost}); err != nil {
+		t.Fatal(err)
+	}
+	f.i.runDue(bg)
+	if len(f.openIntents(t)) != 0 || len(f.dns.values(f.dns.name())) != 0 || f.acme.orderCount() != 0 {
+		t.Fatalf("intents %+v, records %v, %d orders", f.openIntents(t), f.dns.values(f.dns.name()), f.acme.orderCount())
+	}
+	if p := f.notices("cleanup_pending"); len(p) != 0 {
+		t.Fatalf("notices %+v", p)
+	}
+}
+
+func TestANameChangedLateInAnIssuanceRecordsNothingAndTheLoopOrdersForTheNewNameAtOnce(t *testing.T) {
+	f := newACMEFixture(t)
+	other := "other.adanext.si"
+	f.i.step = func(step string) error {
+		if step == "record-created" {
+			f.i.step = nil
+			if _, err := f.l.Configure(bg, api.ListenerSetting{Enabled: true, Address: f.address, Name: other}); err != nil {
+				t.Error(err)
+			}
+		}
+		return nil
+	}
+	// The pair, issued for the old name, fails at install; the fakes then answer for the new name.
+	install := f.i.install
+	f.i.install = func(certPEM, keyPEM []byte) error {
+		err := install(certPEM, keyPEM)
+		if err != nil {
+			f.acme.set(func(a *fakeACME) { a.host = other })
+			f.dns.set(func(d *fakeDNS) { d.host = other })
+		}
+		return err
+	}
+	timers := newFakeTimers(f.clock)
+	f.i.after = timers.after
+	f.installToken(t)
+	// The token's own wake is spent here: the loop's first pass issues anyway.
+	<-f.i.kick
+	ctx, cancel := context.WithCancel(bg)
+	done := make(chan struct{})
+	go func() { defer close(done); f.i.loop(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	// No timer is advanced: only the wake brings the second order.
+	waitFor(t, func() bool { return f.acme.orderCount() == 2 && f.l.Status().State == "serving" })
+	s := f.l.Status()
+	if len(s.Issuance.Notices) != 0 || s.Issuance.State == "failed" || s.Certificate.Names[0] != other {
+		t.Fatalf("status %+v", s)
+	}
+	f.dns.mu.Lock()
+	records := len(f.dns.records)
+	f.dns.mu.Unlock()
+	if records != 0 || len(f.openIntents(t)) != 0 {
+		t.Fatalf("%d records, intents %+v", records, f.openIntents(t))
 	}
 }

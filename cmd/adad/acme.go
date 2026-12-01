@@ -37,6 +37,7 @@ const defaultACMEDirectory = "https://acme-v02.api.letsencrypt.org/directory"
 // failures retried after 1 hour doubling to 24; the expiry warning from 14 days before.
 const (
 	renewBefore     = 30 * 24 * time.Hour
+	shortLifetime   = 60 * 24 * time.Hour
 	failureFirst    = time.Hour
 	failureMax      = 24 * time.Hour
 	expiryWarning   = 14 * 24 * time.Hour
@@ -81,6 +82,8 @@ type issuer struct {
 	issuerConfig
 	propagationTimeout time.Duration
 	propagationPoll    time.Duration
+	issueTimeout       time.Duration                      // bounds one issuance
+	cleanupTimeout     time.Duration                      // bounds one record's cleanup
 	step               func(string) error                 // test seam: called at each named point; an error stops there
 	served             func() *tlsPair                    // the pair the listener serves, nil when none
 	install            func(certPEM, keyPEM []byte) error // installs an issued pair as the listener's
@@ -149,7 +152,7 @@ func newIssuer(cfg issuerConfig) *issuer {
 	if cfg.log == nil {
 		cfg.log = io.Discard
 	}
-	i := &issuer{issuerConfig: cfg, propagationTimeout: 2 * time.Minute, propagationPoll: 5 * time.Second, kick: make(chan struct{}, 1)}
+	i := &issuer{issuerConfig: cfg, propagationTimeout: 2 * time.Minute, propagationPoll: 5 * time.Second, issueTimeout: issuanceTimeout, cleanupTimeout: time.Minute, kick: make(chan struct{}, 1)}
 	i.served = func() *tlsPair { return nil }
 	i.install = func([]byte, []byte) error { return errors.New("no listener") }
 	i.loadDNS()
@@ -279,11 +282,15 @@ func (i *issuer) dueLocked(now time.Time) (time.Time, bool) {
 	return renewalAt(p.leaf), true
 }
 
-// renewalAt is 30 days before expiry or half the lifetime, whichever comes first; half the
-// lifetime when 30 days before expiry is not after the certificate's start.
+// renewalAt is 30 days before expiry; for a lifetime under 60 days, that or half the lifetime,
+// whichever comes first, and half the lifetime when 30 days before expiry is not after its start.
 func renewalAt(leaf *x509.Certificate) time.Time {
-	half := leaf.NotBefore.Add(leaf.NotAfter.Sub(leaf.NotBefore) / 2)
+	lifetime := leaf.NotAfter.Sub(leaf.NotBefore)
 	before := leaf.NotAfter.Add(-renewBefore)
+	if lifetime >= shortLifetime {
+		return before
+	}
+	half := leaf.NotBefore.Add(lifetime / 2)
 	if before.After(leaf.NotBefore) && before.Before(half) {
 		return before
 	}
@@ -484,6 +491,8 @@ func (i *issuer) loop(ctx context.Context) {
 // runDue runs the cleanups and the issuance that are due now and returns when the next is due,
 // zero when nothing is scheduled.
 func (i *issuer) runDue(ctx context.Context) time.Time {
+	// The notices follow the name as it is now.
+	i.refreshPending(ctx)
 	i.cleanupDue(ctx)
 	now := i.clock()
 	i.mu.Lock()
@@ -534,7 +543,7 @@ func (i *issuer) issue(ctx context.Context) {
 		i.issuing = false
 		i.mu.Unlock()
 	}()
-	ctx, cancel := context.WithTimeout(ctx, issuanceTimeout)
+	ctx, cancel := context.WithTimeout(ctx, i.issueTimeout)
 	defer cancel()
 	if err := i.at("issuance-started"); err != nil {
 		return
@@ -663,7 +672,7 @@ func (i *issuer) challenge(ctx context.Context, ac *acme.Client, c *dnsClient, o
 	id, err := c.create(ctx, in.RecordName, value)
 	if err != nil {
 		// The call may have taken effect all the same: cleanup goes by value.
-		i.cleanup(ctx, c, in)
+		i.cleanupAfter(ctx, c, in)
 		return "dns_create", err
 	}
 	if err := i.at("record-created"); err != nil {
@@ -674,7 +683,7 @@ func (i *issuer) challenge(ctx context.Context, ac *acme.Client, c *dnsClient, o
 	} else {
 		in.RecordID = id
 	}
-	defer i.cleanup(ctx, c, in)
+	defer i.cleanupAfter(ctx, c, in)
 	if err := i.propagate(ctx, in.RecordName, value); err != nil {
 		return "propagation", err
 	}
@@ -716,7 +725,7 @@ func (i *issuer) cleanup(ctx context.Context, c *dnsClient, in store.ChallengeIn
 		return
 	}
 	// The provider's calls end with ctx; the store still records what they did.
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, i.cleanupTimeout)
 	defer cancel()
 	record := context.WithoutCancel(ctx)
 	if in.RecordID != "" {
@@ -733,6 +742,15 @@ func (i *issuer) cleanup(ctx context.Context, c *dnsClient, in store.ChallengeIn
 	i.reconcile(ctx, c, []store.ChallengeIntent{in}, false)
 }
 
+// cleanupAfter is a challenge's own cleanup: an issuance that ran out of time still deletes its
+// record at once, with a time of its own.
+func (i *issuer) cleanupAfter(ctx context.Context, c *dnsClient, in store.ChallengeIntent) {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		ctx = context.WithoutCancel(ctx)
+	}
+	i.cleanup(ctx, c, in)
+}
+
 // cleanupDue retries the cleanups whose time has come.
 func (i *issuer) cleanupDue(ctx context.Context) {
 	open, err := i.store.OpenChallengeIntents(ctx)
@@ -743,7 +761,11 @@ func (i *issuer) cleanupDue(ctx context.Context) {
 	now := i.clock()
 	due := []store.ChallengeIntent{}
 	for _, in := range open {
-		if t, err := time.Parse(time.RFC3339Nano, in.NextCleanupAt); err == nil && !now.Before(t) && !i.stranded(in) {
+		if i.stranded(in) {
+			continue
+		}
+		// One never tried, such as a host's that came back, is due at once.
+		if t, err := time.Parse(time.RFC3339Nano, in.NextCleanupAt); in.NextCleanupAt == "" || err == nil && !now.Before(t) {
 			due = append(due, in)
 		}
 	}
@@ -860,7 +882,7 @@ func (i *issuer) reconcile(ctx context.Context, c *dnsClient, intents []store.Ch
 			}
 			if err != nil || failed[in.TXTValue] {
 				// Cut short by a stop rather than refused: left for the next start, not counted.
-				if ctx.Err() == nil {
+				if !errors.Is(ctx.Err(), context.Canceled) {
 					i.deferCleanup(record, in)
 				}
 				continue
