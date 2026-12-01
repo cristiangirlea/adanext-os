@@ -2389,10 +2389,14 @@ Evidence, left for the supervisor:
     in `config/acme/state.json`: last success, last failure, backoff and next try. A restart keeps
     the backoff and the failure's notice.
   - **Notices** have a kind, a time, the failed step, the next retry and a message:
-    - `renewal_failed`, from the failure until the next success;
+    - `renewal_failed`, from the failure until the next success, or until a valid pair that is
+      not yet due is installed from files, which also clears the stored failure but keeps the
+      backoff level;
     - `expiry_warning`, from 14 days before expiry;
     - `cleanup_pending`, while an intent stays open;
-    - `foreign_record`, a TXT value no intent holds;
+    - `foreign_record`, a TXT value no intent holds. The challenge name is listed at start and
+      again hourly while one is noted, so the notice survives a restart and clears once the
+      record is gone;
     - `token_refused`, a token file that could not be used: readable by others, missing, or not
       a token.
 
