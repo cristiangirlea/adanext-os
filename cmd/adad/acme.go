@@ -33,8 +33,9 @@ import (
 // defaultACMEDirectory is the production ACME directory; a constructor argument, so tests use a fake.
 const defaultACMEDirectory = "https://acme-v02.api.letsencrypt.org/directory"
 
-// The schedule: renewal 30 days before expiry or at half the lifetime, whichever is first;
-// failures retried after 1 hour doubling to 24; the expiry warning from 14 days before.
+// The schedule: renewal 30 days before expiry; under 60 days of lifetime, at half the lifetime
+// if that comes first, or when 30 days before expiry falls before the start; failures retried
+// after 1 hour doubling to 24; the expiry warning from 14 days before.
 const (
 	renewBefore     = 30 * 24 * time.Hour
 	shortLifetime   = 60 * 24 * time.Hour
@@ -543,12 +544,13 @@ func (i *issuer) issue(ctx context.Context) {
 		i.issuing = false
 		i.mu.Unlock()
 	}()
+	stop := ctx
 	ctx, cancel := context.WithTimeout(ctx, i.issueTimeout)
 	defer cancel()
 	if err := i.at("issuance-started"); err != nil {
 		return
 	}
-	step, err := i.obtain(ctx, name, zone)
+	step, err := i.obtain(stop, ctx, name, zone)
 	if errors.Is(err, errStopped) || (err != nil && ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled)) {
 		return
 	}
@@ -578,7 +580,8 @@ func (i *issuer) issue(ctx context.Context) {
 }
 
 // obtain is one issuance: the failed step and its error, or "" and nil once the pair is installed.
-func (i *issuer) obtain(ctx context.Context, name, zone string) (string, error) {
+// stop is the loop's context, which a shutdown cancels; ctx also carries the issuance's deadline.
+func (i *issuer) obtain(stop, ctx context.Context, name, zone string) (string, error) {
 	c, err := i.dnsClient()
 	if err != nil {
 		return "token", err
@@ -615,7 +618,7 @@ func (i *issuer) obtain(ctx context.Context, name, zone string) (string, error) 
 		if chal == nil {
 			return "order", errors.New("the authorization offers no dns-01 challenge")
 		}
-		if step, err := i.challenge(ctx, ac, c, order.URI, authzURL, chal); err != nil {
+		if step, err := i.challenge(stop, ctx, ac, c, order.URI, authzURL, chal); err != nil {
 			return step, err
 		}
 	}
@@ -651,7 +654,7 @@ func (i *issuer) obtain(ctx context.Context, name, zone string) (string, error) 
 
 // challenge answers one dns-01 challenge: the intent recorded before the record is created, the
 // record deleted after the validation whatever its outcome.
-func (i *issuer) challenge(ctx context.Context, ac *acme.Client, c *dnsClient, orderURL, authzURL string, chal *acme.Challenge) (string, error) {
+func (i *issuer) challenge(stop, ctx context.Context, ac *acme.Client, c *dnsClient, orderURL, authzURL string, chal *acme.Challenge) (string, error) {
 	value, err := ac.DNS01ChallengeRecord(chal.Token)
 	if err != nil {
 		return "dns_create", err
@@ -672,7 +675,7 @@ func (i *issuer) challenge(ctx context.Context, ac *acme.Client, c *dnsClient, o
 	id, err := c.create(ctx, in.RecordName, value)
 	if err != nil {
 		// The call may have taken effect all the same: cleanup goes by value.
-		i.cleanupAfter(ctx, c, in)
+		i.cleanupAfter(stop, ctx, c, in)
 		return "dns_create", err
 	}
 	if err := i.at("record-created"); err != nil {
@@ -683,7 +686,7 @@ func (i *issuer) challenge(ctx context.Context, ac *acme.Client, c *dnsClient, o
 	} else {
 		in.RecordID = id
 	}
-	defer i.cleanupAfter(ctx, c, in)
+	defer i.cleanupAfter(stop, ctx, c, in)
 	if err := i.propagate(ctx, in.RecordName, value); err != nil {
 		return "propagation", err
 	}
@@ -743,10 +746,13 @@ func (i *issuer) cleanup(ctx context.Context, c *dnsClient, in store.ChallengeIn
 }
 
 // cleanupAfter is a challenge's own cleanup: an issuance that ran out of time still deletes its
-// record at once, with a time of its own.
-func (i *issuer) cleanupAfter(ctx context.Context, c *dnsClient, in store.ChallengeIntent) {
+// record at once, with a time of its own, which a shutdown (stop) still cuts short.
+func (i *issuer) cleanupAfter(stop, ctx context.Context, c *dnsClient, in store.ChallengeIntent) {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		ctx = context.WithoutCancel(ctx)
+		detached, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		defer cancel()
+		defer context.AfterFunc(stop, cancel)()
+		ctx = detached
 	}
 	i.cleanup(ctx, c, in)
 }

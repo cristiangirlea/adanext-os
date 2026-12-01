@@ -1026,3 +1026,48 @@ func TestANameChangedLateInAnIssuanceRecordsNothingAndTheLoopOrdersForTheNewName
 		t.Fatalf("%d records, intents %+v", records, f.openIntents(t))
 	}
 }
+
+func TestClosingTheListenerCutsShortTheCleanupOfATimedOutIssuance(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.i.issueTimeout = 300 * time.Millisecond
+	// The record is created; then public DNS never answers and the provider stops answering too.
+	f.i.lookupTXT = func(ctx context.Context, string string) ([]string, error) {
+		f.dns.set(func(d *fakeDNS) { d.hang = true })
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	f.l.startIssuance()
+	waitHanging(t, f)
+	start := time.Now()
+	f.l.Close()
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("Close took %s", took)
+	}
+	if open := f.openIntents(t); len(open) != 1 || open[0].CleanupAttempts != 0 {
+		t.Fatalf("intents %+v: not left for the next start", open)
+	}
+}
+
+func TestACreateCallThatHangsPastTheDeadlineLeavesNoRecordAndNoIntent(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	f.i.issueTimeout = 500 * time.Millisecond
+	f.dns.set(func(d *fakeDNS) { d.hangCreate = true })
+	f.i.runDue(bg)
+	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].Step != "dns_create" {
+		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
+	}
+	// Deleted by its value at once, or else put on the cleanup timer, which closes it.
+	if len(f.dns.values(f.dns.name())) != 0 {
+		open := f.openIntents(t)
+		if len(open) != 1 || open[0].NextCleanupAt == "" {
+			t.Fatalf("the record is left with intents %+v on no timer", open)
+		}
+		f.clock.Advance(time.Minute)
+		f.i.cleanupDue(bg)
+	}
+	if v := f.dns.values(f.dns.name()); len(v) != 0 || len(f.openIntents(t)) != 0 {
+		t.Fatalf("records %v, intents %+v", v, f.openIntents(t))
+	}
+}
