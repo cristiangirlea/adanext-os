@@ -18,6 +18,8 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
 
 - A task chosen in the command palette opens even when the workspace has not read it yet, for
   example one another window just created (#182).
+- A check runs only in the working directory that was checked: a directory renamed or replaced
+  before the check runs is never used (#184).
 
 ## 0.1.0 (2026-12-01), developer preview
 

@@ -74,6 +74,14 @@ func TestHelperCheck(t *testing.T) {
 			os.Exit(1)
 		}
 		os.Exit(0)
+	case "print_file":
+		data, err := os.ReadFile(args[1])
+		if err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		fmt.Print(string(data))
+		os.Exit(0)
 	case "edit_tracked":
 		file := args[1]
 		_ = os.WriteFile(file, []byte("mutated by check\n"), 0o644)
@@ -260,6 +268,9 @@ func runFakeAgentScript(script string) {
 		_ = os.WriteFile(filepath.Join(admin, "commondir"), []byte(filepath.ToSlash(evil)+"\n"), 0o600)
 	case "tamper_reset_below":
 		runGit("reset", "-q", "--hard", "HEAD~1")
+	case "agent_nested_workdir":
+		_ = os.MkdirAll(filepath.Join(cwd, "outer", "inner"), 0o755)
+		_ = os.WriteFile(filepath.Join(cwd, "outer", "inner", "marker.txt"), []byte("checked\n"), 0o644)
 	case "agent_link_workdir":
 		target := filepath.ToSlash(os.Getenv("ADA_FAKE_OUTSIDE_DIR"))
 		cmd := exec.Command("git", "hash-object", "-w", "--stdin")
@@ -779,8 +790,9 @@ func TestCheckWorkdirLinkToOutsideIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := source.ResolveWorkdirNoFollow(base, "linked"); err == nil {
-		t.Fatal("ResolveWorkdirNoFollow accepted a link/junction to outside")
+	if held, err := source.HoldWorkdirNoFollow(base, "linked"); err == nil {
+		held.Close()
+		t.Fatal("HoldWorkdirNoFollow accepted a link/junction to outside")
 	}
 
 	e, s, _, _, worktree := workspaceExecutor(t, "agent_link_workdir")
@@ -799,6 +811,95 @@ func TestCheckWorkdirLinkToOutsideIsRefused(t *testing.T) {
 	}
 	if b, err := s.BaselineForCheck(context.Background(), "snap", store.CheckDefinitionHash(results[0].Definition)); err != nil || b != nil {
 		t.Fatalf("a refused baseline was kept: %+v, %v", b, err)
+	}
+}
+
+// swapDirectory renames dir away and puts a different directory with a
+// different marker file at its path. It runs on the executor's goroutine, so
+// it returns its errors for the test to report: the rename's, then any other.
+func swapDirectory(dir string) (renameErr, setupErr error) {
+	if err := os.Rename(dir, dir+"-checked"); err != nil {
+		return err, nil
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "inner"), 0o755); err != nil {
+		return nil, err
+	}
+	for _, d := range []string{dir, filepath.Join(dir, "inner")} {
+		if err := os.WriteFile(filepath.Join(d, "marker.txt"), []byte("replacement\n"), 0o644); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
+func TestACheckWhoseWorkingDirectoryIsSwappedBeforeItRunsNeverRunsInTheReplacement(t *testing.T) {
+	for _, when := range []string{"before the start", "after the start"} {
+		for _, tc := range []struct {
+			name string
+			swap func(workdir string) string // The directory swapped.
+		}{
+			{"the directory itself", func(workdir string) string { return workdir }},
+			{"a parent inside the worktree", filepath.Dir},
+		} {
+			t.Run(when+", "+tc.name, func(t *testing.T) {
+				e, s, _, _, _ := workspaceExecutor(t, "agent_nested_workdir")
+				e.cfg.CancelGrace = naturalExitGrace
+				var renameErr, setupErr error
+				swapped := false
+				seam := func(workdir string) {
+					swapped = true
+					renameErr, setupErr = swapDirectory(tc.swap(workdir))
+				}
+				t.Cleanup(func() { beforeCheckStart, afterCheckStart = nil, nil })
+				if when == "before the start" {
+					beforeCheckStart = seam
+				} else {
+					afterCheckStart = seam
+				}
+				setTaskChecksForTest(t, s, []store.CheckDefinition{
+					{Name: "marker", Workdir: "outer/inner", Argv: checkHelperArgv("print_file", "marker.txt")},
+				})
+				e.LaunchAttempt("attempt")
+				task := waitTaskState(t, s, store.AwaitingReview)
+				if setupErr != nil {
+					t.Fatal(setupErr)
+				}
+				results := task.Attempt.CheckResults()
+				if !swapped || len(results) != 1 {
+					t.Fatalf("seam ran %v, results %+v", swapped, results)
+				}
+				got := results[0].State
+				hash, _, _, err := s.CheckLog(context.Background(), "u", "", results[0].ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rc, err := e.cfg.Artifacts.Open(hash)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out, _ := io.ReadAll(rc)
+				rc.Close()
+				read := strings.TrimSpace(string(out))
+				switch {
+				case runtime.GOOS == "windows":
+					// A held directory and its parents cannot be renamed, also while
+					// the check, created suspended, has not yet opened its directory.
+					if renameErr == nil || got != store.CheckPassed || read != "checked" {
+						t.Fatalf("rename error %v, state %s, read %q; want a refused rename and the check run in the checked directory", renameErr, got, read)
+					}
+				case runtime.GOOS == "linux" || when == "after the start":
+					// The rename changed the worktree, so the result says so; the check
+					// itself still ran in the directory that was checked.
+					if renameErr != nil || got != store.CheckChangedTree || read != "checked" {
+						t.Fatalf("rename error %v, state %s, read %q; want the check run in the checked directory and the change found", renameErr, got, read)
+					}
+				default:
+					if renameErr != nil || got != store.CheckNotRun || strings.Contains(read, "replacement") {
+						t.Fatalf("rename error %v, state %s, read %q; want the check refused", renameErr, got, read)
+					}
+				}
+			})
+		}
 	}
 }
 

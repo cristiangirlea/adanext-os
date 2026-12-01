@@ -543,33 +543,6 @@ func readNames(dir *os.Root) ([]string, error) {
 	return names, err
 }
 
-// ResolveWorkdirNoFollow resolves rel inside worktree using no-follow directory
-// handles, refusing any symlink or reparse point on the path.
-func ResolveWorkdirNoFollow(worktree, rel string) (string, error) {
-	if rel == "" {
-		rel = "."
-	}
-	if rel != "." {
-		if strings.ContainsAny(rel, "\x00\\:") || strings.HasPrefix(rel, "/") || strings.HasSuffix(rel, "/") {
-			return "", fmt.Errorf("invalid check workdir %q", rel)
-		}
-		for _, p := range strings.Split(rel, "/") {
-			if p == "" || p == "." || p == ".." || strings.EqualFold(p, ".git") {
-				return "", fmt.Errorf("invalid check workdir %q", rel)
-			}
-		}
-	}
-	dir, err := holdDirNoFollow(worktree, rel)
-	if err != nil {
-		return "", err
-	}
-	defer dir.Close()
-	if rel == "." {
-		return worktree, nil
-	}
-	return filepath.Join(worktree, filepath.FromSlash(rel)), nil
-}
-
 // BranchTip reads the current commit of refs/heads/ada/<task> in the project's clone.
 func (w *Workspaces) BranchTip(project, task string) string {
 	if !safeName(project) || !safeName(task) {

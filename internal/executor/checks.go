@@ -75,6 +75,14 @@ func (e *Executor) checkEnvironment(extra []string) []string {
 	return env
 }
 
+// beforeCheckStart is a test seam between holding a check's working directory
+// and starting the check; nil outside tests.
+var beforeCheckStart func(workdir string)
+
+// afterCheckStart is a test seam between the check's start and its
+// supervision, which on Windows resumes it; nil outside tests.
+var afterCheckStart func(workdir string)
+
 func newRunID(prefix string) string {
 	var b [10]byte
 	_, _ = rand.Read(b[:])
@@ -450,10 +458,14 @@ func (e *Executor) runSingleCheck(ctx context.Context, a store.Attempt, active *
 		return refuse("prepare check worktree: %v", err)
 	}
 
-	resolvedDir, err := source.ResolveWorkdirNoFollow(wt, def.Workdir)
+	// Held until the check ends: on Windows the check, created suspended, opens
+	// its directory only once resumed. The deferred close runs before the
+	// deferred removal of the worktree.
+	held, err := source.HoldWorkdirNoFollow(wt, def.Workdir)
 	if err != nil {
 		return refuse("resolve check workdir: %v", err)
 	}
+	defer held.Close()
 
 	maxOut := def.MaxOutputBytes
 	if maxOut <= 0 || maxOut > store.MaxCheckOutputBytes {
@@ -467,7 +479,6 @@ func (e *Executor) runSingleCheck(ctx context.Context, a store.Attempt, active *
 	}
 
 	cmd := exec.Command(def.Argv[0], def.Argv[1:]...)
-	cmd.Dir = resolvedDir
 	cmd.Env = e.checkEnvironment(def.Env)
 	cmd.WaitDelay = e.cfg.CancelGrace
 	keys := make([]string, 0, len(cmd.Env))
@@ -488,11 +499,23 @@ func (e *Executor) runSingleCheck(ctx context.Context, a store.Attempt, active *
 	cmd.Stdout = outWriter
 	cmd.Stderr = outWriter
 
+	if beforeCheckStart != nil {
+		beforeCheckStart(held.Path())
+	}
+	cmd.Dir, err = held.StartDir()
+	if err != nil {
+		_ = outWriter.Close()
+		_ = outReader.Close()
+		return refuse("resolve check workdir: %v", err)
+	}
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		_ = outWriter.Close()
 		_ = outReader.Close()
 		return refuse("start check: %v", err)
+	}
+	if afterCheckStart != nil {
+		afterCheckStart(held.Path())
 	}
 	if err := supervisor.started(cmd); err != nil {
 		_ = cmd.Process.Kill()
