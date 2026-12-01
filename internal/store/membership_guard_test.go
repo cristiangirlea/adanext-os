@@ -2,13 +2,16 @@ package store
 
 import (
 	"go/ast"
+	"go/build"
+	"go/constant"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,19 +41,24 @@ func addCoOwner(t *testing.T, s *Store, project string) {
 	}
 }
 
+// The guard reads the source, so it sees a delete written as a constant string (literals and
+// constants, folded by the type checker); SQL built at run time is beyond it.
+
 // The code whose deletes of a membership are checked, the one file allowed to make one, and the
-// function in it that must hold that delete.
+// function in it that must hold that delete. A match stays within one statement.
 var (
 	membershipRoots   = []string{"..", "../../cmd"}
+	membershipGOOS    = []string{"windows", "linux", "darwin"}
 	guardedRemoval    = filepath.Join("internal", "store", "decisions.go")
 	guardedFunction   = "(*Tx).RemoveMembership"
-	membershipDeletes = regexp.MustCompile("(?is)\\bdelete\\b.*?\\bfrom\\s+(?:\\w+\\.)?[\"'`\\[]?project_members\\b")
+	membershipDeletes = regexp.MustCompile("(?is)\\bdelete\\b[^;]*?\\bfrom\\s+(?:\\w+\\.)?[\"'`\\[]?project_members\\b")
 )
 
-// A deleteSite is where a string expression deletes from project_members, and the function
-// (with its receiver) that holds it, or "" at package level.
+// A deleteSite is where a constant string deletes from project_members, and the function (with
+// its receiver) that holds it, or "" at package level.
 type deleteSite struct {
-	pos, function string
+	pos      token.Position
+	function string
 }
 
 // functionName names fn as (*T).Name, T.Name or Name.
@@ -69,143 +77,133 @@ func functionName(fn *ast.FuncDecl) string {
 	return fn.Name.Name
 }
 
-// stringConsts returns the string constants file declares, at any level, by name.
-func stringConsts(file *ast.File) map[string]string {
-	consts := map[string]string{}
-	// Constants may name each other, so resolve until nothing new is learned.
-	for changed := true; changed; {
-		changed = false
-		ast.Inspect(file, func(n ast.Node) bool {
-			decl, ok := n.(*ast.GenDecl)
-			if !ok || decl.Tok != token.CONST {
-				return true
-			}
-			for _, spec := range decl.Specs {
-				vs := spec.(*ast.ValueSpec)
-				for i, name := range vs.Names {
-					if _, known := consts[name.Name]; known || i >= len(vs.Values) {
-						continue
-					}
-					if v, ok := stringValue(vs.Values[i], consts); ok {
-						consts[name.Name], changed = v, true
-					}
-				}
-			}
-			return true
-		})
-	}
-	return consts
-}
-
-// stringValue folds e when it is a string literal, a known constant, or a sum of those.
-func stringValue(e ast.Expr, consts map[string]string) (string, bool) {
-	switch e := e.(type) {
-	case *ast.BasicLit:
-		if e.Kind != token.STRING {
-			return "", false
-		}
-		s, err := strconv.Unquote(e.Value)
-		return s, err == nil
-	case *ast.Ident:
-		s, ok := consts[e.Name]
-		return s, ok
-	case *ast.ParenExpr:
-		return stringValue(e.X, consts)
-	case *ast.BinaryExpr:
-		if e.Op != token.ADD {
-			return "", false
-		}
-		x, ok := stringValue(e.X, consts)
+// namesAConstant reports whether e only names a constant; the constant's declaration is where
+// its value is reported.
+func namesAConstant(e ast.Expr) bool {
+	for {
+		p, ok := e.(*ast.ParenExpr)
 		if !ok {
-			return "", false
+			break
 		}
-		y, ok := stringValue(e.Y, consts)
-		return x + y, ok
+		e = p.X
 	}
-	return "", false
+	switch e.(type) {
+	case *ast.Ident, *ast.SelectorExpr:
+		return true
+	}
+	return false
 }
 
-// membershipDeleteSites returns where the string expressions in file delete from
-// project_members: literals, and sums of literals and the file's string constants, each folded
-// whole. A lone constant name is not a site; its declaration is.
-func membershipDeleteSites(fset *token.FileSet, file *ast.File) []deleteSite {
-	consts := stringConsts(file)
+// packageDeleteSites type-checks one package's files and returns where the value of a maximal
+// constant string expression in them deletes from project_members. Type errors, unresolved
+// imports among them, leave the package's own constants folded.
+func packageDeleteSites(fset *token.FileSet, imports types.Importer, files []*ast.File) []deleteSite {
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+	conf := types.Config{Importer: imports, Error: func(error) {}}
+	_, _ = conf.Check(files[0].Name.Name, fset, files, info)
 	var sites []deleteSite
 	visit := func(root ast.Node, function string) {
 		ast.Inspect(root, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.BasicLit, *ast.BinaryExpr:
-				if b, ok := n.(*ast.BinaryExpr); ok && b.Op != token.ADD {
-					return true
-				}
-				s, ok := stringValue(n.(ast.Expr), consts)
-				if !ok {
-					return true
-				}
-				if membershipDeletes.MatchString(s) {
-					sites = append(sites, deleteSite{fset.Position(n.Pos()).String(), function})
-				}
-				return false
+			e, ok := n.(ast.Expr)
+			if !ok {
+				return true
 			}
-			return true
+			tv, ok := info.Types[e]
+			if !ok || tv.Value == nil || tv.Value.Kind() != constant.String {
+				return true
+			}
+			if !namesAConstant(e) && membershipDeletes.MatchString(constant.StringVal(tv.Value)) {
+				sites = append(sites, deleteSite{fset.Position(e.Pos()), function})
+			}
+			return false
 		})
 	}
-	for _, decl := range file.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok {
-			visit(fn, functionName(fn))
-			continue
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				visit(fn, functionName(fn))
+				continue
+			}
+			visit(decl, "")
 		}
-		visit(decl, "")
 	}
 	return sites
 }
 
-// forbiddenDeletes returns the deletes in the file at path that are not the guarded removal's,
-// and how many are.
-func forbiddenDeletes(fset *token.FileSet, path string, file *ast.File) (bad []string, guarded int) {
-	abs, err := filepath.Abs(path)
-	inGuardedFile := err == nil && strings.HasSuffix(abs, string(filepath.Separator)+guardedRemoval)
-	for _, site := range membershipDeleteSites(fset, file) {
-		if inGuardedFile && site.function == guardedFunction {
+// forbiddenDeletes returns the sites that are not the guarded removal's delete, and how many are.
+func forbiddenDeletes(sites []deleteSite) (bad []string, guarded int) {
+	for _, site := range sites {
+		abs, err := filepath.Abs(site.pos.Filename)
+		if err == nil && strings.HasSuffix(abs, string(filepath.Separator)+guardedRemoval) && site.function == guardedFunction {
 			guarded++
 			continue
 		}
-		bad = append(bad, site.pos)
+		bad = append(bad, site.pos.String())
 	}
 	return bad, guarded
 }
 
-func TestNoProductionCodeDeletesAMembershipOutsideTheGuardedRemoval(t *testing.T) {
-	guarded := 0
-	for _, root := range membershipRoots {
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				if d.Name() == "testdata" {
-					return filepath.SkipDir
+// productionDeleteSites returns the delete sites of every package under the roots, type-checked
+// once for each platform the code builds for, each site once.
+func productionDeleteSites(t *testing.T) []deleteSite {
+	t.Helper()
+	fset := token.NewFileSet()
+	parsed := map[string]*ast.File{}
+	imports := importer.Default()
+	seen := map[string]bool{}
+	var sites []deleteSite
+	for _, goos := range membershipGOOS {
+		ctxt := build.Default
+		ctxt.GOOS = goos
+		packages := map[string][]*ast.File{}
+		for _, root := range membershipRoots {
+			err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return err
 				}
+				if d.IsDir() {
+					if d.Name() == "testdata" {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+					return nil
+				}
+				if ok, err := ctxt.MatchFile(filepath.Dir(path), d.Name()); err != nil || !ok {
+					return err
+				}
+				file := parsed[path]
+				if file == nil {
+					if file, err = parser.ParseFile(fset, path, nil, 0); err != nil {
+						return err
+					}
+					parsed[path] = file
+				}
+				key := filepath.Dir(path) + " " + file.Name.Name
+				packages[key] = append(packages[key], file)
 				return nil
-			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			fset := token.NewFileSet()
-			file, err := parser.ParseFile(fset, path, nil, 0)
+			})
 			if err != nil {
-				return err
+				t.Fatal(err)
 			}
-			bad, n := forbiddenDeletes(fset, path, file)
-			guarded += n
-			for _, site := range bad {
-				t.Errorf("%s: deletes a membership outside %s", site, guardedFunction)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
+		for _, files := range packages {
+			for _, site := range packageDeleteSites(fset, imports, files) {
+				if !seen[site.pos.String()] {
+					seen[site.pos.String()] = true
+					sites = append(sites, site)
+				}
+			}
+		}
+	}
+	return sites
+}
+
+func TestNoProductionCodeDeletesAMembershipOutsideTheGuardedRemoval(t *testing.T) {
+	bad, guarded := forbiddenDeletes(productionDeleteSites(t))
+	for _, site := range bad {
+		t.Errorf("%s: deletes a membership outside %s", site, guardedFunction)
 	}
 	// The scan must see the guarded removal's own delete, or it proves nothing.
 	if guarded != 1 {
@@ -252,16 +250,37 @@ func TestTheMembershipGuardFindsEachFormOfADelete(t *testing.T) {
 		{"var q = \"DELETE FROM main.project_members\"", 1},
 		{"var q = \"DELETE FROM 'project_members'\"", 1},
 		{"var q = \"DELETE /*x*/ FROM project_members\"", 1},
+		{"var q = \"CREATE TABLE t (p TEXT REFERENCES projects(id) ON DELETE RESTRICT); INSERT INTO t SELECT * FROM project_members\"", 0},
+		{"func a() { const table = \"tasks\"; _ = table }\n\nfunc b() { const table = \"project_members\"; _ = \"DELETE FROM \" + table }", 1},
 	} {
-		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, "a.go", "package p\n\n"+c.src+"\n", 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := membershipDeleteSites(fset, file); len(got) != c.want {
+		if got := sourceDeleteSites(t, map[string]string{"a.go": c.src}); len(got) != c.want {
 			t.Errorf("%s: found %v, want %d", c.src, got, c.want)
 		}
 	}
+	// A constant declared in another file of the package still builds a delete.
+	got := sourceDeleteSites(t, map[string]string{
+		"a.go": "const membersTable = \"project_members\"",
+		"b.go": "func f() { _ = \"DELETE FROM \" + membersTable }",
+	})
+	if len(got) != 1 || filepath.Base(got[0].pos.Filename) != "b.go" || got[0].function != "f" {
+		t.Errorf("a constant from another file: found %v, want the delete in b.go's f", got)
+	}
+}
+
+// sourceDeleteSites type-checks one package made of sources, by file path, each after a package
+// clause and an import the checker cannot resolve.
+func sourceDeleteSites(t *testing.T, sources map[string]string) []deleteSite {
+	t.Helper()
+	fset := token.NewFileSet()
+	var files []*ast.File
+	for path, src := range sources {
+		file, err := parser.ParseFile(fset, path, "package p\n\nimport _ \"example.com/unresolved\"\n\n"+src+"\n", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, file)
+	}
+	return packageDeleteSites(fset, importer.Default(), files)
 }
 
 func TestTheMembershipGuardAllowsOnlyTheGuardedFunction(t *testing.T) {
@@ -278,12 +297,7 @@ func TestTheMembershipGuardAllowsOnlyTheGuardedFunction(t *testing.T) {
 		{"the guarded name in another file", filepath.Join("somewhere", "internal", "store", "identity.go"), "func (tx *Tx) RemoveMembership() { _ = " + del + " }", 1, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			fset := token.NewFileSet()
-			file, err := parser.ParseFile(fset, c.path, "package p\n\n"+c.src+"\n", 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if bad, guarded := forbiddenDeletes(fset, c.path, file); len(bad) != c.bad || guarded != c.guarded {
+			if bad, guarded := forbiddenDeletes(sourceDeleteSites(t, map[string]string{c.path: c.src})); len(bad) != c.bad || guarded != c.guarded {
 				t.Fatalf("bad %v, guarded %d; want %d bad, %d guarded", bad, guarded, c.bad, c.guarded)
 			}
 		})
