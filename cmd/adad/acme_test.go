@@ -1208,6 +1208,34 @@ func TestAStoreThatRefusesWritesDoesNotMakeCleanupRetryEverySecond(t *testing.T)
 	}
 }
 
+func TestOnceTheStoreRecoversTheHoldMatchesTheRetryItRecords(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	filesPair(t, f)
+	leftover(t, f, "stuck", "stuck-value", true)
+	if err := f.store.DeferChallengeCleanup(bg, "stuck", f.clock.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	f.dns.set(func(d *fakeDNS) { d.failDelete, d.failList = true, true })
+	f.i.store = refusingStore{f.store}
+	for range 3 {
+		f.i.cleanupDue(bg)
+		f.clock.Advance(f.i.nextWake().Sub(f.clock.Now()))
+	}
+	// The store works again; the provider still fails, so the cleanup is deferred and recorded.
+	f.i.store = f.store
+	f.i.cleanupDue(bg)
+	f.clock.Advance(f.i.nextWake().Sub(f.clock.Now()))
+	f.i.cleanupDue(bg)
+	open, err := f.store.OpenChallengeIntents(bg)
+	if err != nil || len(open) != 1 {
+		t.Fatalf("open intents %+v, %v", open, err)
+	}
+	if next := f.i.nextWake(); stamp(next) != open[0].NextCleanupAt {
+		t.Fatalf("the loop wakes at %s, the store and the notice say %s", stamp(next), open[0].NextCleanupAt)
+	}
+}
+
 func TestAFailedForeignRecheckWaitsAnHourBeforeListingAgain(t *testing.T) {
 	f := newACMEFixture(t)
 	f.installToken(t)

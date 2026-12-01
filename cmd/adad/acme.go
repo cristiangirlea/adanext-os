@@ -997,7 +997,12 @@ func (i *issuer) deferCleanup(ctx context.Context, in store.ChallengeIntent) {
 	next := i.clock().Add(cleanupBackoff(in.CleanupAttempts))
 	if err := i.store.DeferChallengeCleanup(ctx, in.ID, next); err != nil && !errors.Is(err, store.ErrNotFound) {
 		i.logf("deferring a challenge cleanup: %v", err)
+		return
 	}
+	// Recorded: the store's count is the authority again.
+	i.mu.Lock()
+	delete(i.cleanupTries, in.ID)
+	i.mu.Unlock()
 }
 
 // setForeign keeps the notice of records at the challenge name that no intent holds.
