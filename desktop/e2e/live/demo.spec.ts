@@ -21,7 +21,10 @@ const windows = process.platform === "win32";
 test.skip(!liveEnabled(process.env), "the live demonstration runs only with ADANEXT_LIVE=1");
 
 // The fixed tiny task: a failing test the agent fixes, and the same test as the task's check.
-const objective = "Fix the add function in sum.js so that node --test sum.test.js passes. Change only sum.js.";
+// In auto mode the CLI asks before any command, so an agent that tries to test or commit spends
+// the turn limit on refusals: it edits only, and Ada runs the check and records the change.
+const objective =
+  "Fix the add function in sum.js so that node --test sum.test.js passes. Change only sum.js. Only edit the file: do not run commands, tests or git; Ada runs the check and records the change.";
 const criteria = "node --test sum.test.js passes.";
 const timeLimit = "5m";
 const turnLimit = 5;

@@ -7,6 +7,16 @@ export function liveEnabled(env: Record<string, string | undefined>): boolean {
 
 const emailShaped = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
+// Addresses that can never be personal: the providers' no-reply commit trailers, which an agent's
+// commit command puts in the run's activity, and the reserved top-level domains Ada and the
+// fixture commit with. Matched whole, so a look-alike is still counted.
+const notPersonal = new Set(["noreply@anthropic.com", "noreply@openai.com"]);
+const reservedTLD = /\.(invalid|example|test)$/;
+function personalAddress(address: string): boolean {
+  const lower = address.toLowerCase();
+  return !notPersonal.has(lower) && !reservedTLD.test(lower);
+}
+
 // One slash form, one case, no trailing slash: how paths are compared.
 function normal(p: string): string {
   return p.replaceAll("\\", "/").toLowerCase().replace(/\/+$/, "");
@@ -16,7 +26,7 @@ function normal(p: string): string {
 // directory and the user's name. It says what kind it found, never the text itself.
 export function personalText(text: string, user = "", home = ""): string[] {
   const found: string[] = [];
-  const emails = text.match(emailShaped)?.length ?? 0;
+  const emails = (text.match(emailShaped) ?? []).filter(personalAddress).length;
   if (emails) found.push(`${emails} e-mail-shaped text`);
   const lower = normal(text);
   if (home && lower.includes(normal(home))) found.push("the home directory");
