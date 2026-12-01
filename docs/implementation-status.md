@@ -2395,7 +2395,8 @@ Evidence, left for the supervisor:
       level;
     - `expiry_warning`, from 14 days before expiry;
     - `cleanup_pending`, while an intent stays open. A tried intent is also held off in memory
-      until its next retry, so a store that refuses writes cannot make cleanup repeat every second;
+      until its next retry, with the backoff still growing, so a store that refuses writes cannot
+      make cleanup repeat every second;
     - `foreign_record`, a TXT value no intent holds. The challenge name is listed at start and
       again hourly while one is noted, so the notice survives a restart and clears once the
       record is gone;
