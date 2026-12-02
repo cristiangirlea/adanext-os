@@ -944,12 +944,25 @@ func TestAHangingProviderWithoutAShutdownPutsTheCleanupOnItsBackoff(t *testing.T
 func TestAnIssuanceThatTimesOutStillDeletesItsChallengeRecord(t *testing.T) {
 	f := newACMEFixture(t)
 	f.installToken(t)
-	f.i.issueTimeout = 300 * time.Millisecond
+	// Long enough for the order and the record's creation even when the provider answers slowly, as on
+	// a busy runner, so the deadline falls in the lookup.
+	f.i.issueTimeout = 3 * time.Second
+	f.dns.set(func(d *fakeDNS) { d.delay = 400 * time.Millisecond })
+	reached := make(chan struct{}, 1)
 	f.i.lookupTXT = func(ctx context.Context, string string) ([]string, error) {
+		select {
+		case reached <- struct{}{}:
+		default:
+		}
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
 	f.i.runDue(bg)
+	select {
+	case <-reached:
+	default:
+		t.Fatal("the issuance ran out of time before the lookup")
+	}
 	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].Step != "propagation" {
 		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
 	}
@@ -1039,14 +1052,27 @@ func TestANameChangedLateInAnIssuanceRecordsNothingAndTheLoopOrdersForTheNewName
 func TestClosingTheListenerCutsShortTheCleanupOfATimedOutIssuance(t *testing.T) {
 	f := newACMEFixture(t)
 	f.installToken(t)
-	f.i.issueTimeout = 300 * time.Millisecond
+	// Long enough for the order and the record's creation even when the provider answers slowly, as on
+	// a busy runner, so the deadline falls in the lookup.
+	f.i.issueTimeout = 3 * time.Second
+	f.dns.set(func(d *fakeDNS) { d.delay = 400 * time.Millisecond })
 	// The record is created; then public DNS never answers and the provider stops answering too.
+	reached := make(chan struct{}, 1)
 	f.i.lookupTXT = func(ctx context.Context, string string) ([]string, error) {
 		f.dns.set(func(d *fakeDNS) { d.hang = true })
+		select {
+		case reached <- struct{}{}:
+		default:
+		}
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
 	f.l.startIssuance()
+	select {
+	case <-reached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the issuance ran out of time before the lookup")
+	}
 	waitHanging(t, f)
 	start := time.Now()
 	f.l.Close()
@@ -1061,9 +1087,14 @@ func TestClosingTheListenerCutsShortTheCleanupOfATimedOutIssuance(t *testing.T) 
 func TestACreateCallThatHangsPastTheDeadlineLeavesNoRecordAndNoIntent(t *testing.T) {
 	f := newACMEFixture(t)
 	f.installToken(t)
-	f.i.issueTimeout = 500 * time.Millisecond
-	f.dns.set(func(d *fakeDNS) { d.hangCreate = true })
+	// Long enough for the order even when the provider answers slowly, so the deadline falls in the
+	// create.
+	f.i.issueTimeout = 3 * time.Second
+	f.dns.set(func(d *fakeDNS) { d.hangCreate = true; d.delay = 400 * time.Millisecond })
 	f.i.runDue(bg)
+	if !f.dns.sawCreate() {
+		t.Fatal("the issuance ran out of time before the create")
+	}
 	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].Step != "dns_create" {
 		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
 	}
