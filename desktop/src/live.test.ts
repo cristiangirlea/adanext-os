@@ -53,6 +53,27 @@ describe("the live demonstration", () => {
     expect(personalText("someone@example.com").join(" ")).not.toContain("someone");
   });
 
+  it("passes addresses that can never be personal: the providers' no-reply trailers and reserved domains", () => {
+    // An agent's commit command shows the provider's trailer in the run's activity.
+    expect(personalText("git commit -m 'Fix add\n\nCo-Authored-By: Claude <noreply@anthropic.com>'")).toEqual([]);
+    expect(personalText("Co-authored-by: Codex <noreply@openai.com>")).toEqual([]);
+    // Ada's own commits and the fixture use reserved top-level domains.
+    expect(personalText("ada <ada@adanext.invalid> and fixture <fixture@example.invalid> or demo@test.example")).toEqual([]);
+    // Anything else at those providers, or a look-alike, is still counted.
+    expect(personalText("someone@anthropic.com, noreply@anthropic.com.evil.io, xnoreply@openai.com")).toEqual(["3 e-mail-shaped text"]);
+    expect(personalText("noreply@anthropic.com and someone@example.com")).toEqual(["1 e-mail-shaped text"]);
+    // A reserved name only as a label inside a real domain is not reserved.
+    expect(personalText("someone@invalid.example.org and someone@mail.invalid.io")).toEqual(["2 e-mail-shaped text"]);
+    // A real address with a reserved name stuck to its end, as when two inline elements run together.
+    expect(personalText("jane@gmail.com.Test passed, jane@corp.ro.invalid")).toEqual(["2 e-mail-shaped text"]);
+    // Case does not matter; plus-addressing and other no-reply hosts are still counted.
+    expect(personalText("NOREPLY@ANTHROPIC.COM and Fixture@Example.INVALID")).toEqual([]);
+    expect(personalText("noreply+x@anthropic.com and 1+someone@users.noreply.github.com")).toEqual(["2 e-mail-shaped text"]);
+    // An exempt address sharing its end with a real one does not hide it.
+    expect(personalText("x@ada.test@gmail.com")).toEqual(["1 e-mail-shaped text"]);
+    expect(personalText("fixture@ada-next.test")).toEqual([]);
+  });
+
   it("scans form values and title, placeholder and aria-label attributes as well as the text", () => {
     const scanned = screenText(
       body("Import a repository", [{ tag: "input", value: "someone@example.com" }, { tag: "select", value: "codex", selected: "codex 0.163" }], [{ title: "C:\\Users\\Someone\\repo" }, { placeholder: "10m", "aria-label": "Name of someone" }]),
