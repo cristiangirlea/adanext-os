@@ -199,6 +199,9 @@ func TestHelperFakeEngine(t *testing.T) {
 		backend["options"] = []string{"mode", "model"}
 	case "with_limits":
 		backend["options"] = []string{"model", "mode", "effort", "timeout", "max_turns"}
+	case "claude_backend":
+		backend["name"] = "claude"
+	case "any_mode":
 	}
 	line(1, "hello", hello)
 	if script == "hello_no_read" || script == "hello_partial_read" {
@@ -232,9 +235,15 @@ func TestHelperFakeEngine(t *testing.T) {
 		wantDir = filepath.Join(filepath.Dir(os.Getenv("HRN_HOME")), "work")
 	}
 	// A refined attempt's prompt carries findings after the task's, in a worktree of its own beside the first.
-	refined := strings.HasPrefix(input.Task.Prompt, "objective\n\nAcceptance criteria:\ncriteria\n\n")
+	// The tests that set another mode use claude_backend or any_mode.
+	wantPrompt := "objective\n\nAcceptance criteria:\ncriteria"
+	if input.Task.Mode != "readonly" {
+		wantPrompt += "\n\n" + agentNote
+	}
+	anyMode := script == "claude_backend" || script == "any_mode"
+	refined := strings.HasPrefix(input.Task.Prompt, "objective\n\nAcceptance criteria:\ncriteria\n\nThis continues") && strings.HasSuffix(input.Task.Prompt, "\n\n"+agentNote)
 	inDir := input.Task.Dir == wantDir || (refined && os.Getenv("ADA_FAKE_DIR") != "" && filepath.Dir(input.Task.Dir) == filepath.Dir(wantDir))
-	if input.Type != "start" || (input.Task.Prompt != "objective\n\nAcceptance criteria:\ncriteria" && !refined) || input.Task.Backend != "codex" || input.Task.Mode != "auto" || !inDir || strings.Contains(input.Task.Dir, "never-use") {
+	if input.Type != "start" || (input.Task.Prompt != wantPrompt && !refined) || input.Task.Backend != backend["name"] || (input.Task.Mode != "auto" && !anyMode) || !inDir || strings.Contains(input.Task.Dir, "never-use") {
 		fmt.Fprintln(os.Stderr, "invalid scratch task")
 		os.Exit(2)
 	}
