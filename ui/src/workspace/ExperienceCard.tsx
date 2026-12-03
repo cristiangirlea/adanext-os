@@ -9,8 +9,8 @@ export function ExperienceCard({ client }: { client: AdaClient }) {
     client.experience().then((v) => { if (live) setValue(v); }, () => { if (live) setValue("error"); });
     return () => { live = false; };
   }, [client]);
-  if (value === "error") return <p className="empty">Experience is unavailable.</p>;
-  if (!value || !value.enabled) return null;
+  // The card is extra: one that cannot be read draws nothing, as when the game is off.
+  if (!value || value === "error" || !value.enabled) return null;
   return <section className="note" aria-label="Experience">
     <strong>Level {value.level} &middot; {value.xp} XP</strong>
     <p>Delivery {value.week.delivery} &middot; Practice {value.week.practice} this week</p>

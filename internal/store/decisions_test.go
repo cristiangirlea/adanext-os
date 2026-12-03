@@ -308,3 +308,28 @@ func TestARemovalCancelsAnAllowedAttemptWaitingForASlotWithoutADeny(t *testing.T
 		t.Fatalf("b is %s with %s", attemptState(t, s, "b"), lastCancelReason(t, s, "w", "b"))
 	}
 }
+
+func TestTheTaskAChangeAnswersWithJudgesAnAllowsExpiryAtTheGivenTime(t *testing.T) {
+	s := openTestStore(t)
+	seedDecision(t, s)
+	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	if _, err := decideAs(s, "u", "a", "allow", "allow-a", at); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		at      time.Time
+		allowed bool
+	}{{at.Add(DecisionLifetime - time.Second), true}, {at.Add(DecisionLifetime), false}} {
+		var task Task
+		if err := s.write(ctx, "u", func(tx *Tx) error {
+			var err error
+			task, err = tx.TaskRead(ctx, "t", c.at)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if d := task.Attempt.Decision; d == nil || d.Allowed != c.allowed {
+			t.Fatalf("at %s the decision reads %+v", c.at, d)
+		}
+	}
+}

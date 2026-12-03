@@ -545,7 +545,7 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
           label="Resize the work area"
           controls="work-area"
         />
-        <WorkArea client={client} task={selected} matrix={matrix} onChanges={setReviewed} experience={!browser} />
+        <WorkArea client={client} task={selected} onChanges={setReviewed} experience={!browser} />
       </div>
 
       <footer className="status">

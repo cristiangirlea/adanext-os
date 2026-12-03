@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { AdaError, type AdaClient, type Capabilities, type Changes, type CheckResult, type Task } from "../client/api";
+import { AdaError, type AdaClient, type Changes, type CheckResult, type Task } from "../client/api";
 import { Skeleton } from "../motion/parts";
 import { ChangesView } from "./Changes";
 import { ChecksView } from "./Checks";
@@ -48,7 +48,7 @@ function useRead<T>(read: (() => Promise<T>) | null, key: string): Loaded<T> {
 }
 
 // experience is false in the browser: the card reads the coordinator's own ledger, which stays local.
-export function WorkArea({ client, task, matrix, onChanges, experience = true }: { client: AdaClient; task: Task | null; matrix: Capabilities | null; onChanges?: (changes: Changes | null) => void; experience?: boolean }) {
+export function WorkArea({ client, task, onChanges, experience = true }: { client: AdaClient; task: Task | null; onChanges?: (changes: Changes | null) => void; experience?: boolean }) {
   const [tab, setTab] = useState<Tab>("changes");
   const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
   const commit = task?.attempt?.tested_commit ?? "";
@@ -87,7 +87,7 @@ export function WorkArea({ client, task, matrix, onChanges, experience = true }:
       case "checks":
         if (checks.state === "loading") return <Skeleton rows={2} label="Loading checks" />;
         if (checks.state === "error") return <ErrorLine error={checks.error} alert={false} />;
-        return <ChecksView client={client} taskId={task.id} results={checks.state === "ok" ? checks.value : []} matrix={matrix} />;
+        return <ChecksView client={client} taskId={task.id} results={checks.state === "ok" ? checks.value : []} />;
       case "files":
         if (!commit) return <p className="empty">No agent-changes commit yet.</p>;
         return <FilesView client={client} taskId={task.id} commit={commit} />;

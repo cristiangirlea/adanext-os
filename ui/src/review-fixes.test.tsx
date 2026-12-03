@@ -147,7 +147,6 @@ describe("repository text is marked everywhere it shows", () => {
       <ChecksView
         client={new FakeClient()}
         taskId="t1"
-        matrix={null}
         results={[{ id: "c1", ord: 0, name: "unit", definition: { argv: ["go"], workdir: "sub‮dir" }, state: "passed", invalidated: false, output_size: 0, truncated: false, new_failure: false, baseline_failure: false, env_keys: ["GO​FLAGS"], duration_ms: 1 }]}
       />,
     );

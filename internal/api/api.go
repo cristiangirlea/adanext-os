@@ -787,7 +787,7 @@ func (h *handler) taskMutation(w http.ResponseWriter, r *http.Request, change fu
 			return 0, nil, err
 		}
 		changed = true
-		task, err := scanTaskTx(r.Context(), tx, id)
+		task, err := tx.TaskRead(r.Context(), id, h.now())
 		return 200, h.taskAtTip(task), err
 	})
 	return id, ok && changed
@@ -1046,7 +1046,7 @@ func (h *handler) start(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return 0, nil, err
 		}
-		task, err := scanTaskTx(r.Context(), tx, id)
+		task, err := tx.TaskRead(r.Context(), id, h.now())
 		return 200, startedTaskJSON{h.taskAtTip(task), attemptID}, err
 	})
 	if ok && attemptID != "" && h.exec.Runner != nil {

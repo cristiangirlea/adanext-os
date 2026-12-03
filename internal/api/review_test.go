@@ -281,9 +281,26 @@ func TestAnAcceptAgainstAnOlderCommitOrGenerationIsRefusedAndTheCurrentOneAccept
 		t.Errorf("accept after the branch moved = %d %s", status, data)
 	}
 	f.setTip(reviewedCommit)
+	if _, err := f.s.Do(context.Background(), "alice", "seed-check", "seed", nil, func(tx *store.Tx) ([]byte, error) {
+		_, err := tx.ExecContext(context.Background(), "INSERT INTO check_results(id,task,attempt,ord,name,definition_hash,definition_json,tested_commit,bound_commit,state,exit_code,started_at,ended_at) VALUES('chk','rt','ra',0,'unit','h','{}',?,?,'passed',0,'now','now')", reviewedCommit, reviewedCommit)
+		return []byte("ok"), err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	status, data := f.do(t, "erin", "POST", "/v1/tasks/rt/accept", "ok", "4", map[string]any{"commit": reviewedCommit, "generation": 0})
 	if status != 200 || !bytes.Contains(data, []byte(`"state":"accepted"`)) || !bytes.Contains(data, []byte(`"reviewer":"erin"`)) {
 		t.Fatalf("accept = %d %s", status, data)
+	}
+	// The answer's task is the task as a read gives it, so the accepted changes stay in view.
+	answered := decodeJSON[struct {
+		Task json.RawMessage `json:"task"`
+	}](t, data)
+	attempt := decodeJSON[taskJSON](t, answered.Task).Attempt
+	if attempt == nil || attempt.TestedCommit != reviewedCommit || len(attempt.Checks) != 1 || attempt.Checks[0].Invalidated {
+		t.Fatalf("the accepted task's attempt = %+v", attempt)
+	}
+	if status, read := f.do(t, "erin", "GET", "/v1/tasks/rt", "", "", nil); status != 200 || !bytes.Equal(bytes.TrimSpace(read), bytes.TrimSpace(answered.Task)) {
+		t.Fatalf("accept answered\n%s\nbut a read gives\n%s", answered.Task, read)
 	}
 	if status, data := f.do(t, "alice", "POST", "/v1/tasks/rt/refine", "refine-accepted", "5", refineBody); status != 409 || !bytes.Contains(data, []byte(`"invalid_transition"`)) {
 		t.Fatalf("refine of an accepted task = %d %s", status, data)
@@ -305,6 +322,10 @@ func refineEnded(t *testing.T, state store.State, attemptState string) {
 	started := decodeJSON[startedTaskJSON](t, data)
 	if started.State != store.Preparing || started.AttemptID == "" {
 		t.Fatalf("refine = %s", data)
+	}
+	// The answer's task carries the attempt it started, as a read of the task would.
+	if started.Attempt == nil || started.Attempt.ID != started.AttemptID || started.Attempt.Mode == "" {
+		t.Fatalf("the refined task's attempt = %+v", started.Attempt)
 	}
 	if calls := f.reviewer.recorded(); len(calls) != 2 || calls[0] != "commit ra" || calls[1] != "remove ra" {
 		t.Fatalf("calls %v", calls)
