@@ -382,6 +382,7 @@ func (e *Executor) run(a store.Attempt, active *active) {
 		e.fail(a, fmt.Errorf("task prompt: %w", err))
 		return
 	}
+	prompt = enginePrompt(prompt, a.Mode)
 	args := e.cfg.EngineArgs
 	if args == nil {
 		args = []string{"exec", "--protocol", "v1"}

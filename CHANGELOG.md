@@ -20,6 +20,9 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   example one another window just created (#182).
 - A check runs only in the working directory that was checked: a directory renamed or replaced
   before the check runs is never used (#184).
+- An attempt that may change files tells the agent that Ada runs the checks and commits its
+  changes, so the agent no longer spends its turns on commits and check runs that auto mode
+  refuses. A readonly attempt's prompt is unchanged (#190).
 
 ## 0.1.0 (2026-12-01), developer preview
 

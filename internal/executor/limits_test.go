@@ -175,3 +175,47 @@ func TestTheStartCarriesTheLimitsTheClaimRead(t *testing.T) {
 		t.Fatalf("task = %v", task)
 	}
 }
+
+func setBackendAndMode(t *testing.T, s *store.Store, backend, mode string) {
+	t.Helper()
+	if _, err := s.Do(context.Background(), "u", "backend", "backend", nil, func(tx *store.Tx) ([]byte, error) {
+		_, err := tx.ExecContext(context.Background(), "UPDATE attempts SET backend=?,mode=? WHERE id='attempt'", backend, mode)
+		return []byte("ok"), err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const commitNote = "Ada runs this task's checks and commits your changes after you finish, so do not commit, push or run the checks yourself."
+
+func TestAWritingStartTellsTheAgentThatAdaRunsTheChecksAndCommits(t *testing.T) {
+	for _, c := range []struct{ backend, mode, prompt string }{
+		{"codex", "auto", "objective\n\nAcceptance criteria:\ncriteria\n\n" + commitNote},
+		{"claude", "auto", "objective\n\nAcceptance criteria:\ncriteria\n\n" + commitNote},
+		{"codex", "yolo", "objective\n\nAcceptance criteria:\ncriteria\n\n" + commitNote},
+		{"claude", "readonly", "objective\n\nAcceptance criteria:\ncriteria"},
+	} {
+		t.Run(c.backend+"/"+c.mode, func(t *testing.T) {
+			script := "any_mode"
+			if c.backend == "claude" {
+				script = "claude_backend"
+			}
+			e, s, _, marker := testExecutor(t, script)
+			setBackendAndMode(t, s, c.backend, c.mode)
+			e.LaunchAttempt("attempt")
+			waitAttempt(t, s, "ended_ok")
+			task := startTask(t, marker)
+			if task["backend"] != c.backend || task["mode"] != c.mode || task["prompt"] != c.prompt {
+				t.Fatalf("task = %v", task)
+			}
+		})
+	}
+}
+
+func TestARefinedPromptGetsTheNoteAfterOneBlankLine(t *testing.T) {
+	refined := "objective\n\nAcceptance criteria:\ncriteria\n\nThis continues earlier work. Address these review findings:\n- a finding\n"
+	want := refined + "\n" + commitNote
+	if got := enginePrompt(refined, "auto"); got != want {
+		t.Fatalf("prompt = %q", got)
+	}
+}
