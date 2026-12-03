@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { AdaClient, Capabilities, CheckLog, CheckResult } from "../client/api";
+import type { AdaClient, CheckLog, CheckResult } from "../client/api";
 import { Marked } from "../text/Marked";
 import { ErrorLine, shown, type Shown } from "./errors";
 import { UnsandboxedNotice } from "./TaskForm";
@@ -99,10 +99,10 @@ function CheckItem({ client, taskId, result }: { client: AdaClient; taskId: stri
   );
 }
 
-export function ChecksView({ client, taskId, results, matrix }: { client: AdaClient; taskId: string; results: CheckResult[]; matrix: Capabilities | null }) {
+export function ChecksView({ client, taskId, results }: { client: AdaClient; taskId: string; results: CheckResult[] }) {
   return (
     <div className="checks">
-      <UnsandboxedNotice matrix={matrix} />
+      <UnsandboxedNotice />
       {results.length === 0 ? <p className="empty">No check has run for this task.</p> : results.map((r) => <CheckItem key={r.id} client={client} taskId={taskId} result={r} />)}
     </div>
   );

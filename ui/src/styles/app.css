@@ -22,6 +22,7 @@
   background: var(--surface);
 }
 .detail {
+  container: detail / inline-size;
   overflow: auto;
   padding: var(--space-4) var(--space-5);
   background: var(--bg);
@@ -72,8 +73,10 @@ table.project caption {
   font-weight: 600;
   color: var(--text-2);
 }
-table.project caption .add {
+table.project caption .project-actions {
   float: right;
+  display: inline-flex;
+  gap: var(--space-3);
   font-weight: normal;
 }
 .project-name {
@@ -197,6 +200,15 @@ table.project tr[data-finished] td:first-child {
   gap: var(--space-2);
   padding: 4px 0;
   border-bottom: 1px solid var(--border-1);
+}
+/* In a narrow middle column the event's text takes a row of its own under the gutter. */
+@container detail (max-width: 34rem) {
+  .events li {
+    grid-template-columns: 3.5em minmax(0, 1fr);
+  }
+  .events li .event-body {
+    grid-column: 1 / -1;
+  }
 }
 .seq {
   color: var(--text-3);

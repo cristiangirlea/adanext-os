@@ -131,7 +131,11 @@ describe("opening project settings", () => {
   it("opens from the project in the desktop's navigation, and the browser has no such control", async () => {
     const c = client();
     render(<App client={c} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Settings for repo" }));
+    const settings = await screen.findByRole("button", { name: "Settings for repo" });
+    // The project's links sit in one group, in reading order, spaced apart by the stylesheet.
+    const group = settings.closest(".project-actions")!;
+    expect([...group.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["New", "Settings"]);
+    fireEvent.click(settings);
     await waitFor(() => expect(screen.getByRole("table", { name: "Members" })).toBeTruthy());
     cleanup();
     const b = client();

@@ -14,12 +14,12 @@ interface CheckRow {
   timeout: string;
 }
 
-// The plain statement M4.2 asks for wherever checks are declared or shown.
-export function UnsandboxedNotice({ matrix }: { matrix: Capabilities | null }) {
+// The plain statement M4.2 asks for wherever checks are declared or shown. The capability's own
+// text says the same for the matrix, with its references, so it is not repeated here.
+export function UnsandboxedNotice() {
   return (
     <p className="unsandboxed">
       <strong>Checks are not sandboxed.</strong> Each runs the repository's code and the agent's changes with your rights, on this computer, outside any backend sandbox and with network.
-      {matrix?.checks.detail ? ` ${matrix.checks.detail}` : ""}
     </p>
   );
 }
@@ -118,7 +118,7 @@ export function TaskForm({
       </label>
       <fieldset className="checks-editor">
         <legend>Checks</legend>
-        <UnsandboxedNotice matrix={matrix} />
+        <UnsandboxedNotice />
         {rows.map((row, n) => {
           const argv = parseArgv(row.command);
           return (

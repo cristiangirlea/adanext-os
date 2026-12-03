@@ -116,12 +116,27 @@ fixtureTest("import, task, fake engine, checks, changes and accept through the w
     const accept = page.getByRole("button", { name: "Accept", exact: true });
     await expect(page.getByText("fixtures/key.txt:1", { exact: true })).toBeVisible();
     await expect(accept).toBeDisabled();
+    // At the window's default size the middle column holds the review and the activity: the
+    // finding's button keeps one line, and an event's text gets a full row, not a sliver.
+    const add = await page.getByRole("button", { name: "Add the finding", exact: true }).boundingBox();
+    const acceptBox = await accept.boundingBox();
+    expect.soft(Math.abs(add!.height - acceptBox!.height)).toBeLessThanOrEqual(2);
+    expect.soft((await page.locator("li[data-seq] .event-body").first().boundingBox())!.width).toBeGreaterThan(200);
+    // The project's links are two separate words, in reading order.
+    const projectNew = (await page.getByRole("button", { name: /^New task in / }).first().boundingBox())!;
+    const projectSettings = (await page.getByRole("button", { name: /^Settings for / }).first().boundingBox())!;
+    expect.soft(projectSettings.x).toBeGreaterThan(projectNew.x + projectNew.width + 4);
     const answer = page.getByRole("group", { name: "What is fixtures/key.txt:1?" });
     await answer.getByLabel("A test value").check();
     await page.getByLabel(/Why it is a test value/).fill("a fake key for the end-to-end test");
     await accept.click();
     await expect(row).toContainText("accepted");
     expect((await f.tasks()).find((t) => t.id === task.id)?.state).toBe("accepted");
+    // The accepted changes stay in the Changes tab, and the checks warning says its piece once.
+    await expect(readme).toBeVisible();
+    await page.getByRole("tab", { name: /Checks/ }).click();
+    await expect(panel.locator(".unsandboxed")).toHaveCount(1);
+    await expect(panel.locator(".unsandboxed")).not.toContainText("decisions log");
 
     // Ada worked in its own clone: the owner's checkout is as it was.
     expect(await git(repo, "status", "--porcelain")).toBe(before);

@@ -210,7 +210,6 @@ describe("the checks view", () => {
       <ChecksView
         client={client}
         taskId="t1"
-        matrix={capabilities()}
         results={[
           result({ id: "c1", name: "unit", state: "failed", exit_code: 1, baseline_failure: true, baseline: { id: "b1", state: "failed", tested_commit: "b", output_size: 0, truncated: false, duration_ms: 1 } }),
           result({ id: "c2", name: "lint", state: "failed", exit_code: 2, new_failure: true, invalidated: true }),
@@ -218,6 +217,10 @@ describe("the checks view", () => {
       />,
     );
     expect(screen.getByText("Checks are not sandboxed.")).toBeTruthy();
+    // The notice says it once, in its own words: the capability's text is for the matrix.
+    const notice = screen.getByText("Checks are not sandboxed.").parentElement!;
+    expect(notice.textContent).not.toContain(capabilities().checks.detail);
+    expect(notice.textContent!.match(/with network/g)).toHaveLength(1);
     expect(screen.getByText("already failing before the task")).toBeTruthy();
     expect(screen.getByText("new failure")).toBeTruthy();
     expect(screen.getByText(/no longer binds the current commit/)).toBeTruthy();

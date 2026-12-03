@@ -882,3 +882,30 @@ func TestARefineWhoseRequesterIsRemovedDuringTheCloneCheckIsRefusedWithNoWorktre
 		t.Fatalf("the worktree's record changed: %q", got)
 	}
 }
+
+func TestAStartAnswersWithTheTaskAsAReadGivesItWithTheAttemptItStarted(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
+	f := newFixture(t, Execution{EngineSHA256: strings.Repeat("a", 64), Runner: &recordingRunner{}, Clock: clock.Now})
+	id := create(t, f, "answer-create", "work")["id"].(string)
+	if code, body := f.request(t, "POST", "/v1/tasks/"+id+"/ready", "answer-ready", "0", nil); code != 200 {
+		t.Fatalf("ready: %d %s", code, body)
+	}
+	code, body := f.request(t, "POST", "/v1/tasks/"+id+"/start", "answer-start", "1", []byte(policy))
+	if code != 200 {
+		t.Fatalf("start: %d %s", code, body)
+	}
+	var started startedTaskJSON
+	if err := json.Unmarshal(body, &started); err != nil {
+		t.Fatal(err)
+	}
+	if started.Attempt == nil || started.Attempt.ID != started.AttemptID || started.Attempt.Decision == nil {
+		t.Fatalf("the started task's attempt = %+v", started.Attempt)
+	}
+	answered, err := json.Marshal(started.taskJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, read := f.request(t, "GET", "/v1/tasks/"+id, "", "", nil); !bytes.Equal(bytes.TrimSpace(read), answered) {
+		t.Fatalf("start answered\n%s\nbut a read gives\n%s", answered, read)
+	}
+}

@@ -441,7 +441,9 @@ func (h *handler) accept(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return 0, nil, err
 		}
-		task, err := scanTaskTx(r.Context(), tx, id)
+		task, err := tx.TaskRead(r.Context(), id, h.now())
+		// The tip read before the change is the accepted commit: no second git call in the transaction.
+		task.Attempt.AtTip(tip)
 		return 200, acceptJSON{taskValue(task), review}, err
 	})
 	if err != nil {
@@ -558,7 +560,7 @@ func (h *handler) refine(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return 0, nil, err
 		}
-		task, err := scanTaskTx(r.Context(), tx, id)
+		task, err := tx.TaskRead(r.Context(), id, h.now())
 		return 200, refinedTaskJSON{startedTaskJSON{h.taskAtTip(task), attemptID}, carried}, err
 	})
 	if err != nil {

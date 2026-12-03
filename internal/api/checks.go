@@ -2,31 +2,11 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strconv"
 
 	"github.com/cristiangirlea/ada-os/internal/store"
 )
-
-func scanTaskTx(ctx context.Context, tx *store.Tx, id string) (store.Task, error) {
-	row := tx.QueryRowContext(ctx, "SELECT id,project,created_by,objective,acceptance_criteria,state,revision,created,updated,COALESCE(snapshot,''),COALESCE(checks_json,'[]') FROM tasks WHERE id=?", id)
-	var task store.Task
-	var checksJSON string
-	if err := row.Scan(&task.ID, &task.Project, &task.CreatedBy, &task.Objective, &task.AcceptanceCriteria, &task.State, &task.Revision, &task.Created, &task.Updated, &task.Snapshot, &checksJSON); err != nil {
-		return store.Task{}, err
-	}
-	if checksJSON != "" && checksJSON != "[]" {
-		var defs []store.CheckDefinition
-		if json.Unmarshal([]byte(checksJSON), &defs) == nil && len(defs) > 0 {
-			task.Checks = &defs
-		}
-	}
-	if task.Snapshot != "" {
-		task.ProviderConfiguration, _ = tx.SnapshotProvider(ctx, task.Snapshot)
-	}
-	return task, nil
-}
 
 func (h *handler) setChecks(w http.ResponseWriter, r *http.Request) {
 	user, ok := h.actor(w, r)
@@ -69,7 +49,7 @@ func (h *handler) setChecks(w http.ResponseWriter, r *http.Request) {
 		if err := tx.SetTaskChecks(r.Context(), id, revision, *input.Checks); err != nil {
 			return 0, nil, err
 		}
-		task, err := scanTaskTx(r.Context(), tx, id)
+		task, err := tx.TaskRead(r.Context(), id, h.now())
 		return 200, h.taskAtTip(task), err
 	})
 }

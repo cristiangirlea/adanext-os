@@ -105,16 +105,18 @@ export function Nav({
             <table key={project} className="project">
               <caption>
                 <span className="project-name">{names[project] ?? project}</span>
-                {canCreate && (
-                  <button type="button" className="link add" onClick={() => onNewTask(project)} aria-label={`New task in ${names[project] ?? project}`}>
-                    New
-                  </button>
-                )}
-                {!browser && onProjectSettings && listed.includes(project) && (
-                  <button type="button" className="link add" onClick={() => onProjectSettings(project)} aria-label={`Settings for ${names[project] ?? project}`}>
-                    Settings
-                  </button>
-                )}
+                <span className="project-actions">
+                  {canCreate && (
+                    <button type="button" className="link add" onClick={() => onNewTask(project)} aria-label={`New task in ${names[project] ?? project}`}>
+                      New
+                    </button>
+                  )}
+                  {!browser && onProjectSettings && listed.includes(project) && (
+                    <button type="button" className="link add" onClick={() => onProjectSettings(project)} aria-label={`Settings for ${names[project] ?? project}`}>
+                      Settings
+                    </button>
+                  )}
+                </span>
               </caption>
               <thead className="visually-hidden">
                 <tr>

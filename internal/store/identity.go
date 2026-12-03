@@ -242,11 +242,26 @@ func (tx *Tx) TaskWithAttempt(ctx context.Context, taskID string, at time.Time) 
 	return task, populateDecision(ctx, tx.tx, tx.userID, &task, at)
 }
 
+// TaskRead is the task as a read of it at at gives it (TaskWithAttempt with the attempt's check
+// results), inside the transaction: a change answers with it. Its checks read invalidated until
+// AtTip marks them.
+func (tx *Tx) TaskRead(ctx context.Context, taskID string, at time.Time) (Task, error) {
+	task, err := tx.TaskWithAttempt(ctx, taskID, at)
+	if err != nil {
+		return Task{}, err
+	}
+	return task, populateAttemptChecksQ(ctx, tx.tx, &task)
+}
+
 func (s *Store) populateAttemptChecks(ctx context.Context, task *Task) error {
+	return populateAttemptChecksQ(ctx, s.db, task)
+}
+
+func populateAttemptChecksQ(ctx context.Context, q querier, task *Task) error {
 	if task.Attempt.ID == "" {
 		return nil
 	}
-	results, err := s.attemptCheckResults(ctx, task.Attempt.ID)
+	results, err := attemptCheckResultsQ(ctx, q, task.Attempt.ID)
 	if err != nil {
 		return err
 	}

@@ -23,6 +23,10 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
 - An attempt that may change files tells the agent that Ada runs the checks and commits its
   changes, so the agent no longer spends its turns on commits and check runs that auto mode
   refuses. A readonly attempt's prompt is unchanged (#190).
+- An accepted task keeps its changes in view: accept, refine, start and the other task changes
+  answer with the task as a read gives it, attempt included. The checks warning says its piece
+  once, a project's New and Settings links are apart, the review and activity fit a narrow middle
+  column, and an experience card that cannot be read draws nothing (#191).
 
 ## 0.1.0 (2026-12-01), developer preview
 
