@@ -37,7 +37,10 @@ export function activate(context: vscode.ExtensionContext): AdaExtension {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("adanext.connect", () => controller.run()),
-    vscode.commands.registerCommand("adanext.open", () => panels.show()),
+    vscode.commands.registerCommand("adanext.open", () =>
+      panels.show().catch((error: unknown) => {
+        void vscode.window.showErrorMessage(`Ada could not open: ${error instanceof Error ? error.message : String(error)}`);
+      })),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("adanext.coordinatorPath")) controller.settingChanged();
     }),

@@ -82,12 +82,19 @@ export function createPanels(context: vscode.ExtensionContext, socket: () => Pro
       if (current === entry) current = undefined;
     }, undefined, own);
 
-    const html = pageHtml(index, {
-      base: `${panel.webview.asWebviewUri(ui).toString()}/`,
-      cspSource: panel.webview.cspSource,
-      nonce: randomBytes(18).toString("base64"),
-      probe,
-    });
+    let html: string;
+    try {
+      html = pageHtml(index, {
+        base: `${panel.webview.asWebviewUri(ui).toString()}/`,
+        cspSource: panel.webview.cspSource,
+        nonce: randomBytes(18).toString("base64"),
+        probe,
+      });
+    } catch (error) {
+      // A page that cannot be served under the editor's policy is not shown at all.
+      panel.dispose();
+      throw error;
+    }
     if (probe !== undefined) {
       entry.test = {
         html,
