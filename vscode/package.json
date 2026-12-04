@@ -26,7 +26,8 @@
   "activationEvents": ["onStartupFinished"],
   "contributes": {
     "commands": [
-      { "command": "adanext.connect", "title": "Connect to adad", "category": "Ada" }
+      { "command": "adanext.connect", "title": "Connect to adad", "category": "Ada" },
+      { "command": "adanext.open", "title": "Open", "category": "Ada" }
     ],
     "configuration": {
       "title": "AdaNext OS",

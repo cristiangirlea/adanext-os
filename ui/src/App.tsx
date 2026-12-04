@@ -51,9 +51,12 @@ const workWidth = { start: 520, min: 320, max: 1100 };
 // In the browser (the network channel) the app shows the signed-in account and "Leave", and
 // leaves out what only the owner's desktop does: import, accounts, network access, project
 // settings, the experience card and "Quit Ada and stop work". The owner account keeps the create
-// and start controls and its own stop there; adad refuses those to every other account.
+// and start controls and its own stop there; adad refuses those to every other account. The
+// editor (M4c) is signed in like the desktop, without import roots, accounts, network access,
+// project settings or any stop: those stay in the desktop.
 export function App({ client, account, onLeave }: { client: AdaClient; account?: SignedInAccount; onLeave?: () => void }) {
   const browser = client.channel === "network";
+  const editor = client.channel === "editor";
   const ownerBrowser = browser && account?.owner === true;
   // Who may create, start and stop: the desktop (the owner's channel) and the owner account.
   const owner = !browser || ownerBrowser;
@@ -241,8 +244,8 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
   // The result has been rendered before main waits for exit and closes the shell; the browser
   // has no shell to close.
   useEffect(() => {
-    if (stopResult && !browser) void run(() => client.finishQuit());
-  }, [client, stopResult, run, browser]);
+    if (stopResult && !browser && !editor) void run(() => client.finishQuit());
+  }, [client, stopResult, run, browser, editor]);
 
   useEffect(() => {
     if (!attemptId || selectedId === null) return;
@@ -380,13 +383,15 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
   ];
   const actions: QuickAction[] = browser
     ? [{ id: "account", label: "Your account and sessions", run: () => setAccountOpen(true) }, ...shared]
-    : [
-        { id: "import-roots", label: "Manage import roots", run: () => setRootsOpen(true) },
-        { id: "new-task", label: "Create a task", run: () => newTask() },
-        { id: "accounts", label: "Manage accounts and sessions", run: () => setAccounts(true) },
-        { id: "listener", label: "Set up network access", run: () => setListener(true) },
-        ...shared,
-      ];
+    : editor
+      ? [{ id: "new-task", label: "Create a task", run: () => newTask() }, ...shared]
+      : [
+          { id: "import-roots", label: "Manage import roots", run: () => setRootsOpen(true) },
+          { id: "new-task", label: "Create a task", run: () => newTask() },
+          { id: "accounts", label: "Manage accounts and sessions", run: () => setAccounts(true) },
+          { id: "listener", label: "Set up network access", run: () => setListener(true) },
+          ...shared,
+        ];
   if (ownerBrowser) actions.splice(1, 0, { id: "new-task", label: "Create a task", run: () => newTask() });
   const projectNames = { ...Object.fromEntries(projects.map((p) => [p.id, p.name])), ...names };
   // Leave signs this browser out and stops nothing; a session already gone is signed out too.
@@ -421,6 +426,7 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
           projects={projects.map((p) => p.id)}
           projectsRead={projectsRead}
           browser={browser}
+          editor={editor}
           canCreate={owner}
           selectedId={selectedId}
           onSelect={select}
@@ -430,7 +436,7 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
           onAccounts={() => setAccounts(true)}
           onListener={() => setListener(true)}
           onAccount={() => setAccountOpen(true)}
-          onProjectSettings={browser ? undefined : setSettingsOf}
+          onProjectSettings={browser || editor ? undefined : setSettingsOf}
         />
         <ResizeHandle
           side="e"
@@ -605,13 +611,13 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
               </>
             )}
           </span>
-        ) : (
+        ) : editor ? null : (
           <BusyButton busy={pressed === "stop-read"} className="quit" disabled={stopResult !== null} onClick={quit}>
             Quit Ada and stop work
           </BusyButton>
         )}
       </footer>
-      {rootsOpen && !browser && <ImportRoots client={client} onClose={() => setRootsOpen(false)} />}
+      {rootsOpen && !browser && !editor && <ImportRoots client={client} onClose={() => setRootsOpen(false)} />}
       {importing && browser && <RootChooser client={client} onClose={() => setImporting(false)} onImport={(project) => {
         setNames(current => ({ ...current, [project.id]: project.name }));
         readProjects();
@@ -633,8 +639,8 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
           }}
         />
       )}
-      {accounts && <Accounts client={client} onClose={() => setAccounts(false)} />}
-      {listener && <Listener client={client} onClose={() => setListener(false)} />}
+      {accounts && !editor && <Accounts client={client} onClose={() => setAccounts(false)} />}
+      {listener && !editor && <Listener client={client} onClose={() => setListener(false)} />}
       {settingsOf !== null && projects.some((p) => p.id === settingsOf) && (
         <ProjectSettings client={client} project={projects.find((p) => p.id === settingsOf)!} onClose={() => setSettingsOf(null)} onChanged={readProjects} />
       )}

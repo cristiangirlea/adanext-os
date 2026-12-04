@@ -1,9 +1,10 @@
-import type { BridgeApi, BridgeResult, StreamMessage } from "../../ui/src/client/api";
+import type { BridgeApi, BridgeResult, StreamMessage } from "../api";
 
-// The preload's api (BridgeApi) over an injected ipcRenderer, so it can be tested without
-// Electron. Each method is forwarded to main on one channel as a method name and an argument
-// list; main checks the sender frame and the arguments, then talks to adad. Events come back
-// keyed by a subscription id this side hands out; the renderer keeps no cursor.
+// A shell's BridgeApi over an injected channel: the desktop's preload passes ipcRenderer, the
+// editor's webview its postMessage (./webview). Tested without either shell. Each method is
+// forwarded as a method name and an argument list; the shell checks the sender and the
+// arguments against its allowlist, then talks to adad. Events come back keyed by a subscription
+// id this side hands out; the page keeps no cursor.
 
 export interface Ipc {
   invoke(method: string, args: unknown[]): Promise<BridgeResult<unknown>>;

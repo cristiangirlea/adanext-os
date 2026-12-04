@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { BridgeResult, StreamMessage } from "../../ui/src/client/api";
-import { createApi, type Ipc } from "./preloadApi";
+import type { BridgeResult, StreamMessage } from "../api";
+import { createApi, type Ipc } from "./bridgeApi";
 
 // A fake ipcRenderer: records every invoke, answers each from `answers`, and hands the test the
 // event listener so it can push messages the way main does.

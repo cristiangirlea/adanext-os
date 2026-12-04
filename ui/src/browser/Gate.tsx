@@ -10,7 +10,7 @@ import { SignIn } from "./SignIn";
 
 // The browser shell: the account first, then the workspace. Without a session (401) it shows the
 // sign-in page, or the enrollment page a person reaches from it with their code. The desktop
-// shell never comes here: its channel is the owner's own and needs no sign-in. A session lost
+// and editor shells never come here: their channels are local and need no sign-in. A session lost
 // while signed in (any 401), or another account found when the tab comes back into view (the
 // cookie is shared with other tabs), reloads the page: that ends every request, stream, timer and
 // dialog at once, so no late answer can act on a newer session. Leave, and the account page's
@@ -20,7 +20,7 @@ import { SignIn } from "./SignIn";
 type State = { kind: "retired" } | { kind: "loading" } | { kind: "failed"; error: Shown } | { kind: "signed-out"; page: "sign-in" | "enroll" } | { kind: "signed-in"; account: SignedInAccount };
 
 export function Root({ client }: { client: AdaClient }) {
-  return client.channel === "desktop" ? <App client={client} /> : <Gate client={client} />;
+  return client.channel === "network" ? <Gate client={client} /> : <App client={client} />;
 }
 
 export function Gate({ client }: { client: AdaClient }) {

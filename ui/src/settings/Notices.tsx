@@ -82,9 +82,11 @@ export function useShellNotices(client: AdaClient, account?: SignedInAccount): N
   const owner = account?.owner === true;
   const [notices, setNotices] = useState<Notice[]>(() => (browser && owner ? (account?.notices ?? []) : []));
 
+  const editor = client.channel === "editor";
   useEffect(() => {
-    // adad answers [] to anyone but the owner; the other accounts don't poll at all.
-    if (browser && !owner) return;
+    // adad answers [] to anyone but the owner; the other accounts don't poll at all. The editor
+    // offers no listener, so its banner reads nothing.
+    if ((browser && !owner) || editor) return;
     let live = true;
     const read = () => {
       const answer = browser
@@ -104,7 +106,7 @@ export function useShellNotices(client: AdaClient, account?: SignedInAccount): N
       live = false;
       clearInterval(timer);
     };
-  }, [client, browser, owner]);
+  }, [client, browser, owner, editor]);
 
   return notices;
 }

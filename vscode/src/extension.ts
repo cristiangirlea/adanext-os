@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import { coordinatorConfig, coordinatorLocation, currentSID, endpoint, findOrStart, probeCoordinator } from "../../client-node/src/adad";
 import { connect, type Status } from "./connect";
 import { createController, statusTexts, userValue } from "./controller";
+import { createPanels, type Panels } from "./panelHost";
 import { coordinatorBinary } from "./resolve";
 
 export interface AdaExtension {
@@ -10,6 +11,8 @@ export interface AdaExtension {
   ready: Promise<Status>;
   status(): Status;
   statusText(): string;
+  // The panel's test view; only in VS Code's test mode.
+  panels?: Panels["test"];
 }
 
 export function activate(context: vscode.ExtensionContext): AdaExtension {
@@ -22,8 +25,10 @@ export function activate(context: vscode.ExtensionContext): AdaExtension {
     item.show();
   };
 
+  const socket = async () => endpoint(coordinatorLocation(process.env, os.homedir()), process.platform, process.platform === "win32" ? await currentSID() : undefined);
+  const panels = createPanels(context, socket);
   const controller = createController((report) => connect({
-    socket: async () => endpoint(coordinatorLocation(process.env, os.homedir()), process.platform, process.platform === "win32" ? await currentSID() : undefined),
+    socket,
     running: (socket) => probeCoordinator(socket),
     // The user's own value only: a workspace or remote host never names the program started here.
     binary: () => coordinatorBinary(userValue(vscode.workspace.getConfiguration("adanext").inspect<string>("coordinatorPath")), process.env),
@@ -32,12 +37,13 @@ export function activate(context: vscode.ExtensionContext): AdaExtension {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("adanext.connect", () => controller.run()),
+    vscode.commands.registerCommand("adanext.open", () => panels.show()),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("adanext.coordinatorPath")) controller.settingChanged();
     }),
   );
   show(controller.status());
-  return { ready: controller.run(), status: controller.status, statusText: () => item.text };
+  return { ready: controller.run(), status: controller.status, statusText: () => item.text, panels: panels.test };
 }
 
 // adad keeps running when the editor closes; only the desktop's quit stops it.
