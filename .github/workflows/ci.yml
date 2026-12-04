@@ -6,7 +6,53 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    # A change to documentation Markdown alone builds and tests nothing; anything unclear counts as code.
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          # Documentation is top-level and docs/ Markdown, except AGENTS.md, which a desktop test reads.
+          # --no-renames shows both sides of a rename; -z keeps every name unquoted and whole.
+          code=true
+          case "$EVENT" in
+            pull_request) range="$BASE...$HEAD" ;;
+            push) range="$BEFORE..$AFTER" ;;
+            *) range="" ;;
+          esac
+          list="$RUNNER_TEMP/changed"
+          if [ -n "$range" ] && git -c core.quotePath=false diff --no-renames --name-only -z "$range" > "$list" && [ -s "$list" ]; then
+            code=false
+            while IFS= read -r -d '' f; do
+              case "$f" in
+                AGENTS.md) code=true ;;
+                */*) case "$f" in
+                       docs/*.md) ;;
+                       *) code=true ;;
+                     esac ;;
+                *.md) ;;
+                *) code=true ;;
+              esac
+            done < "$list"
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "changes beyond documentation Markdown: $code"
+
   check:
+    needs: changes
+    # always(): if the changes job fails, this required check fails rather than goes missing.
+    if: ${{ always() }}
     strategy:
       fail-fast: false
       matrix:
@@ -24,11 +70,25 @@ jobs:
       run:
         shell: bash
     steps:
+      # Skipped steps keep the matrix job, so the required check reports under its own name.
+      - name: the changes job decided
+        if: needs.changes.result != 'success' || (needs.changes.outputs.code != 'true' && needs.changes.outputs.code != 'false')
+        env:
+          RESULT: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job did not decide (result: $RESULT); failing closed."
+          exit 1
+      - name: documentation only, nothing to build or test
+        if: needs.changes.outputs.code == 'false'
+        run: echo "This change touches only documentation Markdown; the build and tests are skipped."
       - uses: actions/checkout@v4
+        if: needs.changes.outputs.code == 'true'
       - uses: actions/setup-go@v5
+        if: needs.changes.outputs.code == 'true'
         with:
           go-version-file: go.mod
       - uses: actions/setup-node@v4
+        if: needs.changes.outputs.code == 'true'
         with:
           node-version-file: desktop/.nvmrc
           cache: npm
@@ -36,11 +96,12 @@ jobs:
             desktop/package-lock.json
             ui/package-lock.json
       - name: Electron virtual display
-        if: matrix.os == 'ubuntu-latest'
+        if: needs.changes.outputs.code == 'true' && matrix.os == 'ubuntu-latest'
         run: sudo apt-get update && sudo apt-get install -y xvfb
       # The browser end-to-end test drives Playwright's Chromium; the lockfile install first, so
       # npx runs the pinned Playwright rather than fetching one.
       - name: Playwright Chromium
+        if: needs.changes.outputs.code == 'true'
         working-directory: desktop
         run: |
           npm ci --ignore-scripts
@@ -52,4 +113,5 @@ jobs:
       # Typecheck, Vitest and Playwright (workers capped), and both builds run inside check.sh,
       # after the Go steps and the two lockfile installs.
       - name: everything scripts/check.sh runs
+        if: needs.changes.outputs.code == 'true'
         run: bash scripts/check.sh
