@@ -1,7 +1,7 @@
 import type http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBridge, type Bridge, type BridgeEvent, type BridgeOptions } from "./bridge";
-import { json, listenFake, readBody, type FakeAdad } from "./test/fakeAdad";
+import { json, listenFake, readBody, type FakeAdad } from "../../client-node/src/test/fakeAdad";
 
 // The owner's network listener methods: the status and the setting forward to their
 // owner-channel routes, and the certificate's paths come only from main's dialogs, go to adad

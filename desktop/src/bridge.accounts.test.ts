@@ -1,7 +1,7 @@
 import type http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBridge, type Bridge, type BridgeEvent } from "./bridge";
-import { json, listenFake, readBody, type FakeAdad } from "./test/fakeAdad";
+import { json, listenFake, readBody, type FakeAdad } from "../../client-node/src/test/fakeAdad";
 
 // The owner's account methods: each forwards to its owner-channel /v1 route with its method,
 // path and body, every mutation with a fresh idempotency key, and adad's refusals come back

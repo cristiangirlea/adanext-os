@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, mkdirSync } from "node:fs";
 import { lstat, open, readFile } from "node:fs/promises";
 import http from "node:http";
 import { execFile, spawn } from "node:child_process";
@@ -340,14 +340,17 @@ export interface CoordinatorConfig {
   args: string[];
 }
 
-export function coordinatorConfig(env: NodeJS.ProcessEnv, appDir: string, home: string, platform = process.platform): CoordinatorConfig {
+// The caller names the binary: the desktop its own, the editor the one its user configured. There
+// is no fallback here, so a client never starts a program it did not choose.
+export function coordinatorConfig(env: NodeJS.ProcessEnv, binary: string, home: string, platform = process.platform): CoordinatorConfig {
   const p = platform === "win32" ? path.win32 : path.posix;
+  // On Windows a drive path only: a UNC or device path would start a program from elsewhere.
+  if (!p.isAbsolute(binary) || (platform === "win32" && !/^[A-Za-z]:[\\/]/.test(binary))) throw new Error("the coordinator binary must be an absolute path");
   const base = platform === "win32" ? env.LOCALAPPDATA : (env.XDG_STATE_HOME && p.isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : p.join(home, ".local", "state"));
   if (!base && !env.ADANEXT_STATE_DIR) throw new Error("LOCALAPPDATA is not set");
   const stateDir = env.ADANEXT_STATE_DIR || p.join(base!, platform === "win32" ? "AdaNext" : "adanext");
   if (!p.isAbsolute(stateDir)) throw new Error("the coordinator state directory must be absolute");
   const name = env.ADANEXT_NAME || "adad";
-  const binary = env.ADANEXT_ADAD || p.join(appDir, platform === "win32" ? "adad.exe" : "adad");
   const args = ["-state-dir", stateDir, "-name", name, "-detach"];
   if (env.ADANEXT_ENGINE) args.push("-engine", env.ADANEXT_ENGINE);
   if (env.ADANEXT_ENGINE_SHA256) args.push("-engine-sha256", env.ADANEXT_ENGINE_SHA256);
@@ -384,9 +387,12 @@ export interface LauncherExit { code: number | null; signal: NodeJS.Signals | nu
 // The process spawned with -detach starts the serving adad and exits; `exited` says how and when.
 export interface Launcher { exited: Promise<LauncherExit> }
 
-export function spawnCoordinator(binary: string, args: string[], createChild: typeof spawn = spawn): Promise<Launcher> {
+// adad runs from its state directory, made owner-only as adad makes it, so it never holds the
+// caller's working directory (an editor's may be the user's checkout).
+export function spawnCoordinator(binary: string, args: string[], stateDir: string, createChild: typeof spawn = spawn): Promise<Launcher> {
   return new Promise((resolve, reject) => {
-    const child = createChild(binary, args, detachedOptions);
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+    const child = createChild(binary, args, { ...detachedOptions, cwd: stateDir });
     const exited = new Promise<LauncherExit>((done) => child.once("exit", (code, signal) => done({ code, signal, at: Date.now() })));
     child.once("error", reject);
     child.once("spawn", () => { child.unref(); resolve({ exited }); });
@@ -421,7 +427,7 @@ export function endpointPresent(socketPath: string, timeoutMs = 500): Promise<bo
 
 export interface LifecycleIO {
   probe(socketPath: string, timeoutMs: number): Promise<boolean>;
-  spawn(binary: string, args: string[]): Promise<Launcher>;
+  spawn(binary: string, args: string[], stateDir: string): Promise<Launcher>;
   now(): number;
   sleep(ms: number): Promise<void>;
 }
@@ -435,7 +441,7 @@ export async function findOrStart(config: CoordinatorConfig, socketPath: string,
   bindEndpoint(socketPath, config.stateDir);
   if (await io.probe(socketPath, Math.min(500, timeoutMs))) return;
   const launchDeadline = io.now() + LAUNCH_WAIT_MS;
-  const launcher = await io.spawn(config.binary, config.args);
+  const launcher = await io.spawn(config.binary, config.args, config.stateDir);
   let exit: LauncherExit | undefined;
   void launcher.exited.then((value) => { exit = value; });
   // A detached coordinator's stderr is null; its start-up errors are in this log.

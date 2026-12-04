@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import * as childProcess from "node:child_process";
 import path from "node:path";
 import { EventEmitter } from "node:events";
+import { mkdtempSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { coordinatorConfig, endpoint, findOrStart, LAUNCH_WAIT_MS, parseSID, spawnCoordinator, waitForExit, type LauncherExit, type LifecycleIO, QUIT_WAIT_MS } from "./adad";
 
 // The fake launcher exits when the fake clock reaches `at` (at once by default, never for Infinity).
@@ -20,16 +22,30 @@ describe("coordinator lifecycle", () => {
   it("spawns hidden and detached with ignored stdio and unreferences the child", async () => {
     const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
     const spawn = vi.fn(() => child as unknown as childProcess.ChildProcess);
-    const started = spawnCoordinator(config.binary, config.args, spawn as typeof childProcess.spawn);
+    const stateDir = path.join(mkdtempSync(path.join(tmpdir(), "ada-state-")), "AdaNext");
+    const started = spawnCoordinator(config.binary, config.args, stateDir, spawn as typeof childProcess.spawn);
     child.emit("spawn");
     await started;
-    expect(spawn).toHaveBeenCalledExactlyOnceWith(config.binary, config.args, { detached: true, stdio: "ignore", windowsHide: true });
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(config.binary, config.args, { detached: true, stdio: "ignore", windowsHide: true, cwd: stateDir });
     expect(child.unref).toHaveBeenCalledOnce();
+  });
+  it("starts adad in its state directory, made first if missing, never in the caller's directory", async () => {
+    const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    const spawn = vi.fn(() => child as unknown as childProcess.ChildProcess);
+    const stateDir = path.join(mkdtempSync(path.join(tmpdir(), "ada-state-")), "AdaNext");
+    const started = spawnCoordinator(config.binary, config.args, stateDir, spawn as typeof childProcess.spawn);
+    child.emit("spawn");
+    await started;
+    expect(statSync(stateDir).isDirectory()).toBe(true);
+    if (process.platform !== "win32") expect(statSync(stateDir).mode & 0o777).toBe(0o700);
+    const fake = io([false, true]);
+    await findOrStart(config, "/pipe", fake);
+    expect(fake.spawn).toHaveBeenCalledExactlyOnceWith(config.binary, config.args, config.stateDir);
   });
   it("reports how the launcher it spawned exited", async () => {
     const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
     const spawn = vi.fn(() => child as unknown as childProcess.ChildProcess);
-    const started = spawnCoordinator(config.binary, config.args, spawn as typeof childProcess.spawn);
+    const started = spawnCoordinator(config.binary, config.args, mkdtempSync(path.join(tmpdir(), "ada-state-")), spawn as typeof childProcess.spawn);
     child.emit("spawn");
     const launcher = await started;
     const before = Date.now();
@@ -38,7 +54,7 @@ describe("coordinator lifecycle", () => {
     expect((await launcher.exited).at).toBeGreaterThanOrEqual(before);
     // An exit that comes before anyone awaits the launch is kept too.
     const early = Object.assign(new EventEmitter(), { unref: vi.fn() });
-    const pending = spawnCoordinator(config.binary, config.args, vi.fn(() => early as unknown as childProcess.ChildProcess) as typeof childProcess.spawn);
+    const pending = spawnCoordinator(config.binary, config.args, mkdtempSync(path.join(tmpdir(), "ada-state-")), vi.fn(() => early as unknown as childProcess.ChildProcess) as typeof childProcess.spawn);
     early.emit("spawn");
     early.emit("exit", null, "SIGTERM");
     await expect((await pending).exited).resolves.toMatchObject({ code: null, signal: "SIGTERM" });
@@ -106,7 +122,7 @@ describe("coordinator lifecycle", () => {
   it("starts detached and waits for the endpoint, including a competing singleton launch", async () => {
     const fake = io([false, false, true]);
     await findOrStart(config, "/pipe", fake);
-    expect(fake.spawn).toHaveBeenCalledExactlyOnceWith(config.binary, config.args);
+    expect(fake.spawn).toHaveBeenCalledExactlyOnceWith(config.binary, config.args, config.stateDir);
     expect(fake.probe).toHaveBeenCalledTimes(3);
   });
   it("bounds startup and propagates launch and access errors", async () => {
@@ -168,12 +184,18 @@ describe("coordinator lifecycle", () => {
     expect(stuck.now()).toBe(QUIT_WAIT_MS);
   });
   it("uses the user state directory and passes through only configured engine flags", () => {
-    const env = { LOCALAPPDATA: "C:\\Users\\owner\\AppData\\Local", ADANEXT_ADAD: "C:\\app\\adad.exe", ADANEXT_ENGINE: "C:\\app\\hrn.exe", ADANEXT_ENGINE_SHA256: "a".repeat(64) };
-    const c = coordinatorConfig(env, "C:\\app", "C:\\Users\\owner", "win32");
-    expect(c.binary).toBe(env.ADANEXT_ADAD);
+    const env = { LOCALAPPDATA: "C:\\Users\\owner\\AppData\\Local", ADANEXT_ENGINE: "C:\\app\\hrn.exe", ADANEXT_ENGINE_SHA256: "a".repeat(64) };
+    const c = coordinatorConfig(env, "C:\\app\\adad.exe", "C:\\Users\\owner", "win32");
+    expect(c.binary).toBe("C:\\app\\adad.exe");
     expect(c.stateDir).toBe("C:\\Users\\owner\\AppData\\Local\\AdaNext");
     expect(c.args).toEqual(["-state-dir", c.stateDir, "-name", "adad", "-detach", "-engine", env.ADANEXT_ENGINE, "-engine-sha256", env.ADANEXT_ENGINE_SHA256]);
-    expect(coordinatorConfig({ XDG_STATE_HOME: "relative" }, "/app", "/home/u", "linux").stateDir).toBe("/home/u/.local/state/adanext");
-    expect(coordinatorConfig({ XDG_STATE_HOME: "/state" }, "/app", "/home/u", "linux").binary).toBe("/app/adad");
+    expect(coordinatorConfig({ XDG_STATE_HOME: "relative" }, "/app/adad", "/home/u", "linux").stateDir).toBe("/home/u/.local/state/adanext");
+  });
+  it("starts the binary it is given, and no other: no fallback beside the calling program", () => {
+    expect(coordinatorConfig({ XDG_STATE_HOME: "/state", ADANEXT_ADAD: "/elsewhere/adad" }, "/given/adad", "/home/u", "linux").binary).toBe("/given/adad");
+    expect(() => coordinatorConfig({ XDG_STATE_HOME: "/state" }, "", "/home/u", "linux")).toThrow("the coordinator binary must be an absolute path");
+    expect(() => coordinatorConfig({ XDG_STATE_HOME: "/state" }, "adad", "/home/u", "linux")).toThrow("the coordinator binary must be an absolute path");
+    expect(() => coordinatorConfig({ LOCALAPPDATA: "C:\\L" }, "adad.exe", "C:\\Users\\u", "win32")).toThrow("the coordinator binary must be an absolute path");
+    expect(() => coordinatorConfig({ LOCALAPPDATA: "C:\\L" }, "\\\\server\\share\\adad.exe", "C:\\Users\\u", "win32")).toThrow("the coordinator binary must be an absolute path");
   });
 });

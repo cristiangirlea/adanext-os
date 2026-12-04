@@ -2,7 +2,7 @@ import type http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import type { StreamMessage } from "../../ui/src/client/api";
 import { createBridge, type Bridge, type BridgeEvent } from "./bridge";
-import { json, listenFake, readBody, until, type FakeAdad } from "./test/fakeAdad";
+import { json, listenFake, readBody, until, type FakeAdad } from "../../client-node/src/test/fakeAdad";
 
 const pageUrl = "file:///E:/ada/ui/dist/index.html";
 const fakes: FakeAdad[] = [];

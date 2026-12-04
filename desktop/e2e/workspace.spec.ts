@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { call } from "../src/adad";
+import { call } from "../../client-node/src/adad";
 import { exec, executable, fixtureTest } from "./fixture";
 import { screenText } from "./live/guard";
 

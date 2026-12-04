@@ -93,6 +93,7 @@ jobs:
           node-version-file: desktop/.nvmrc
           cache: npm
           cache-dependency-path: |
+            client-node/package-lock.json
             desktop/package-lock.json
             ui/package-lock.json
       - name: Electron virtual display

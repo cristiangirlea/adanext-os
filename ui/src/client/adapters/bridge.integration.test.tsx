@@ -5,7 +5,7 @@ import { App } from "../../App";
 import { createBridgeClient } from "./bridge";
 import { createApi } from "../../../../desktop/src/preloadApi";
 import { createBridge } from "../../../../desktop/src/bridge";
-import { json, listenFake, readBody } from "../../../../desktop/src/test/fakeAdad";
+import { json, listenFake, readBody } from "../../../../client-node/src/test/fakeAdad";
 import { makeTask } from "../../test/fakeClient";
 
 // One fake adad behind the real Node HTTP client, bridge, preload API and desktop

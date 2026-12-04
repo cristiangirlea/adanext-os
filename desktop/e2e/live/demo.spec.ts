@@ -5,7 +5,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { call, coordinatorConfig, currentSID, endpoint, endpointPresent, waitForExit } from "../../src/adad";
+import { call, coordinatorConfig, currentSID, endpoint, endpointPresent, waitForExit } from "../../../client-node/src/adad";
+import { desktopBinary } from "../../src/binary";
 import type { AttemptEvent, Changes, CheckResult, Task } from "../../../ui/src/client/api";
 import { liveEnabled, personalText, preflightRecord, screenText, underHome } from "./guard";
 
@@ -113,7 +114,7 @@ test("the whole workflow through the app on a real backend", async () => {
     Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && !["ELECTRON_RUN_AS_NODE", "ADA_ADAD_SOCKET", "ADANEXT_ENGINE_SHA256"].includes(e[0])),
   );
   Object.assign(env, { ADANEXT_ADAD: exe("adad"), ADANEXT_STATE_DIR: state, ADANEXT_NAME: `live-${randomUUID().slice(0, 8)}`, ADANEXT_ENGINE: engine });
-  const socket = endpoint(coordinatorConfig(env, bin, os.homedir()), process.platform, windows ? await currentSID() : undefined);
+  const socket = endpoint(coordinatorConfig(env, desktopBinary(env, bin), os.homedir()), process.platform, windows ? await currentSID() : undefined);
 
   let step = 0;
   const personal = async (page: Page) => personalText(await page.locator("body").evaluate(screenText), os.userInfo().username, os.homedir());

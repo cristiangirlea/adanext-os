@@ -1,7 +1,7 @@
 import type http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBridge, type Bridge, type BridgeEvent, type BridgeOptions } from "./bridge";
-import { json, listenFake, readBody, type FakeAdad } from "./test/fakeAdad";
+import { json, listenFake, readBody, type FakeAdad } from "../../client-node/src/test/fakeAdad";
 
 // The workspace's bridge methods (M4.4b): the import flow through main's folder dialog, where a
 // path never comes from the renderer, and the review routes of M4.3.
