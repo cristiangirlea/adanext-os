@@ -143,3 +143,32 @@ func makeLXSymlink(t *testing.T, path, target string) {
 		t.Skipf("setting an LX symlink tag: %v", err)
 	}
 }
+
+func TestAReparsePointThatDoesNotRedirectIsReadAsAFile(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(tempDir(t), "file")
+	write(t, path, "content\n")
+	data := []byte("opaque")
+	buf := binary.LittleEndian.AppendUint32(nil, 0x80000006) // IO_REPARSE_TAG_HSM2, no filter installed
+	buf = binary.LittleEndian.AppendUint16(buf, uint16(len(data)))
+	buf = append(binary.LittleEndian.AppendUint16(buf, 0), data...)
+	var n uint32
+	const fsctlSetReparsePoint = 0x900A4
+	if err := windows.DeviceIoControl(openReparse(t, path, windows.GENERIC_WRITE), fsctlSetReparsePoint, &buf[0], uint32(len(buf)), nil, 0, &n, nil); err != nil {
+		t.Skipf("setting an HSM2 tag: %v", err)
+	}
+	if tag, err := reparseTag(openReparse(t, path, windows.FILE_READ_ATTRIBUTES)); err != nil || tag != 0x80000006 {
+		t.Fatalf("the file's tag is %#x, %v", tag, err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if isLink(path, info) {
+		t.Fatalf("an HSM2 reparse point (mode %v) is taken for a link", info.Mode())
+	}
+	got, _, err := readFile(path, maxFileSize)
+	if err != nil || string(got) != "content\n" {
+		t.Fatalf("readFile = %q, %v", got, err)
+	}
+}
