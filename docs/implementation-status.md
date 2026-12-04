@@ -2487,10 +2487,10 @@ Evidence, left for the supervisor:
     but refuses import and start.
   - **What the editor serves.** An explicit allowlist of the dispatcher's methods (the backlog's
     M4c section): the workspace's reads and writes, task starts and permission decisions, and the
-    accounts list read only for the owner's id, which a decision's Allow needs, as in the desktop.
-    Stopping `adad`, import roots, membership, the account and enrollment writes, sessions, the
-    listener and the DNS token stay in the desktop app, which owns "Quit Ada and stop work". The list narrows what the editor
-    offers; authorization stays `adad`'s, since any process of the user holding the endpoint
+    accounts list, which the UI reads only for the owner's id that a decision's Allow needs, as in
+    the desktop. Stopping `adad`, import roots, membership, the account and enrollment writes,
+    sessions, the listener and the DNS token stay in the desktop app, which owns "Quit Ada and
+    stop work". The list narrows what the editor offers; authorization stays `adad`'s, since any process of the user holding the endpoint
     token can call its local routes. The UI gets a third channel, `"editor"`, signed in like the
     desktop and without the owner's controls. A path enters only through a quick pick of an open
     workspace folder on the extension's Node side, as through main's dialog in the desktop

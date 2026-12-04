@@ -734,14 +734,17 @@ own routes have no dispatcher method, and the editor adapter never fires `onQuit
   message's shape as the bridge does; events are pushed the same way. The UI treats `"editor"` as
   signed in like the desktop (no sign-in page) and shows none of the owner or desktop-only
   controls (accounts, listener, network access, project settings, import roots, "Quit Ada and stop
-  work"), with changes in `Root`, `App`, `Notices` and the settings. The webview has no token and
-  no network. The extension serves the built page with a `<base href>` at the bundle's webview URI
-  (`asWebviewUri`), so its relative script, style and font URLs resolve, and with the built-in meta
-  policy replaced by its own: `default-src 'none'`, scripts (the theme boot script and the module) under a nonce, styles
-  and fonts from `webview.cspSource`, `img-src` from `webview.cspSource` and `data:`, no
+  work"), with changes in `Root`, `App`, `Notices` and the settings; the shell's notice banner
+  reads nothing on `"editor"` (no `listener` call, at mount or on its poll). The webview has no
+  token and no network. The extension serves the built page with a `<base href>` at the bundle's
+  webview URI (`asWebviewUri`), so its relative script, style and font URLs resolve, and with the
+  built-in meta policy replaced by its own: `default-src 'none'`, scripts (the theme boot script
+  and the module) under a nonce, styles and fonts from `webview.cspSource`, `img-src` from
+  `webview.cspSource` and `data:`, no
   `connect-src`; `localResourceRoots` is the bundled UI only, and no remote code loads. `ui/`'s
   own page and its policy check stay as they are. Tests: the adapter and the editor channel's UI
-  with Vitest (no sign-in page, none of those controls); in the test host, the panel loads under
+  with Vitest (no sign-in page, none of those controls, and no `listener` call over several poll
+  intervals); in the test host, the panel loads under
   that policy with its fonts and theme, a call reaches `adad` and answers, events arrive, a pending
   decision is allowed from the panel by its actor, and an unknown method, a malformed argument, `stop`, `finishQuit` and one method of each refused group
   are refused before they reach `adad`.
