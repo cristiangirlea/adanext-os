@@ -63,6 +63,9 @@ rm -f "$generated"
 step "client-node lockfile installs"
 (cd client-node && npm ci --ignore-scripts --no-audit --no-fund)
 
+step "vscode lockfile installs"
+(cd vscode && npm ci --ignore-scripts --no-audit --no-fund)
+
 step "desktop lockfile installs"
 (cd desktop && npm ci --ignore-scripts --no-audit --no-fund)
 
@@ -85,5 +88,13 @@ step "desktop typecheck, tests and build"
 
 step "desktop end-to-end (real adad, fake engine, one worker)"
 bash scripts/test-e2e.sh
+
+# The extension carries the built ui, so it builds after the ui step. The .vsix is packed and
+# checked, never published.
+step "vscode typecheck, tests, build, the .vsix and what it holds"
+(cd vscode && npm run typecheck && npm test && npm run build && npm run package && npm run check-vsix)
+
+step "vscode extension host (real adad, fake engine, one host at a time)"
+bash scripts/test-vscode.sh
 
 printf '\nall checks passed\n'

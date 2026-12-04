@@ -24,6 +24,7 @@ taking a slice, and don't reopen a recorded decision.
 | `engine/engine.json` | The Harness revision Ada runs and its build's SHA-256 per platform, embedded into `adad` by `engine/pin.go`. Change it only in a slice that says why. |
 | `ui/` | The React and TypeScript app both shells load. It reaches `adad` only through `AdaClient` (`ui/src/client/api.ts`); the adapters under `ui/src/client/adapters/` are the only modules that may touch the bridge or the network. |
 | `client-node/` | The Node client both shells share (private, built from source): `adad`'s lifecycle and endpoint, the SSE client, and the dispatcher that checks a call against the shell's allowlist and forwards it as its /v1 request. |
+| `vscode/` | The VS Code extension, a local client of `adad` (M4c): it connects to the running one or starts the binary the user's `adanext.coordinatorPath` names, and carries the shared client and the built UI. `scripts/check.sh` packs a `.vsix`, never publishes it, and `scripts/test-vscode.sh` runs it in VS Code's test host against a real `adad` and the fake engine. |
 | `desktop/` | The Electron shell: main (the bridge, which checks the sender and hands calls to the shared dispatcher, and the native dialogs) and preload. Versions are pinned. End-to-end tests in `desktop/e2e/` run the real window against a real `adad` and the fake engine. |
 | `scripts/check.sh` | Everything CI runs, in order. |
 | `scripts/live-demo.sh` | The opt-in live demonstration through the app (`ADANEXT_LIVE=1`, never in CI): `desktop/e2e/live/`. |
@@ -47,9 +48,10 @@ bash scripts/check.sh
 It runs `go vet`, `go build`, `go test -count=1`, `go test -race` where cgo and a C compiler exist,
 the repository rules (`.claude/hooks/repo-rules.sh`: gofmt, the Harness-internal import ban,
 Electron isolation), a syntax check of every script, the hook tests, `npm ci --ignore-scripts` in
-`client-node/`, `desktop/` and `ui/`, the UI themes' contrast check (`ui/scripts/contrast.mjs`),
-and in each a typecheck and Vitest (`--maxWorkers=2`), then a build in `ui/` and `desktop/` (in
-`ui/`, then a check of the built page, `ui/scripts/check-dist.mjs`). The owner's Windows PC has no cgo: there, `-race` is left to CI.
+`client-node/`, `desktop/`, `ui/` and `vscode/`, the UI themes' contrast check (`ui/scripts/contrast.mjs`),
+and in each a typecheck and Vitest (`--maxWorkers=2`), then a build in `ui/`, `desktop/` and `vscode/` (in
+`ui/`, then a check of the built page, `ui/scripts/check-dist.mjs`; in `vscode/`, a packed `.vsix`
+and a check of what it holds), the desktop's end-to-end tests and the extension's host tests. The owner's Windows PC has no cgo: there, `-race` is left to CI.
 
 The repository is public (since 2026-10-13, MIT), so CI runs on GitHub's runners, free for public
 repositories: pull requests on `ubuntu-latest`, pushes to `main` on `ubuntu-latest` and

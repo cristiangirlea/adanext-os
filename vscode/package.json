@@ -1,0 +1,59 @@
+{
+  "name": "ada-vscode",
+  "displayName": "AdaNext OS",
+  "description": "AdaNext OS in VS Code: a local client of the user's adad.",
+  "version": "0.0.1",
+  "private": true,
+  "publisher": "adanext",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cristiangirlea/adanext-os.git"
+  },
+  "main": "dist/extension.cjs",
+  "engines": {
+    "vscode": "^1.146.0",
+    "node": "22.16.0"
+  },
+  "extensionKind": ["ui"],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode Ada shows tasks but does not import folders or start tasks."
+    }
+  },
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "commands": [
+      { "command": "adanext.connect", "title": "Connect to adad", "category": "Ada" }
+    ],
+    "configuration": {
+      "title": "AdaNext OS",
+      "properties": {
+        "adanext.coordinatorPath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "The absolute path of the `adad` binary to start when none is running. Read from your user settings only; a workspace cannot set it."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --maxWorkers=2",
+    "build": "vite build && node scripts/bundle-assets.mjs",
+    "package": "vsce package --no-dependencies --out ada-vscode.vsix",
+    "check-vsix": "node scripts/check-vsix.mjs ada-vscode.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "@types/vscode": "1.146.0",
+    "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.1",
+    "vitest": "5.0.3"
+  }
+}

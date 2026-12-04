@@ -4,7 +4,7 @@ import path from "node:path";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { coordinatorConfig, endpoint, findOrStart, LAUNCH_WAIT_MS, parseSID, spawnCoordinator, waitForExit, type LauncherExit, type LifecycleIO, QUIT_WAIT_MS } from "./adad";
+import { coordinatorConfig, coordinatorLocation, endpoint, findOrStart, LAUNCH_WAIT_MS, parseSID, spawnCoordinator, waitForExit, type LauncherExit, type LifecycleIO, QUIT_WAIT_MS } from "./adad";
 
 // The fake launcher exits when the fake clock reaches `at` (at once by default, never for Infinity).
 function io(answers: boolean[], launcher: { at?: number; exit?: Omit<LauncherExit, "at"> } = {}): LifecycleIO {
@@ -197,5 +197,14 @@ describe("coordinator lifecycle", () => {
     expect(() => coordinatorConfig({ XDG_STATE_HOME: "/state" }, "adad", "/home/u", "linux")).toThrow("the coordinator binary must be an absolute path");
     expect(() => coordinatorConfig({ LOCALAPPDATA: "C:\\L" }, "adad.exe", "C:\\Users\\u", "win32")).toThrow("the coordinator binary must be an absolute path");
     expect(() => coordinatorConfig({ LOCALAPPDATA: "C:\\L" }, "\\\\server\\share\\adad.exe", "C:\\Users\\u", "win32")).toThrow("the coordinator binary must be an absolute path");
+  });
+  it("locates a running coordinator without a binary, where a configured one would listen", () => {
+    const env = { XDG_STATE_HOME: "/state", ADANEXT_NAME: "e2e-1" };
+    const at = coordinatorLocation(env, "/home/u", "linux");
+    expect(at).toEqual({ stateDir: "/state/adanext", name: "e2e-1" });
+    const c = coordinatorConfig(env, "/app/adad", "/home/u", "linux");
+    expect(endpoint(at, "linux")).toBe(endpoint(c, "linux"));
+    expect(coordinatorLocation({ LOCALAPPDATA: "C:\\L", ADANEXT_STATE_DIR: "C:\\S" }, "C:\\Users\\u", "win32")).toEqual({ stateDir: "C:\\S", name: "adad" });
+    expect(() => coordinatorLocation({}, "C:\\Users\\u", "win32")).toThrow("LOCALAPPDATA is not set");
   });
 });

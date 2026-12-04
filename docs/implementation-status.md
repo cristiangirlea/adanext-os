@@ -12,7 +12,7 @@ are in `docs/backlog.md`.
 | M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | #83: online-only metadata is read through the cloud filter (tests, 2026-12-04) |
 | M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's Ubuntu demonstration (#124, open; owner action 13); Windows recorded 2026-12-01. The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
-| M4c Editor integration | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 implemented (#195, evidence below); #92 open | M4c.2 next |
+| M4c Editor integration | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 implemented (#195), M4c.2 implemented (#199), evidence below; #92 open | M4c.3 next |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
 | M5 VMware execution | not started | | Packer and VM storage location, see below |
 | M6 Resume intelligence | not started | The citation support check in `docs/backlog.md` (#133; #131 open) | |
@@ -126,6 +126,10 @@ Chosen on 2026-10-11 as the newest stable release published at least 14 days ear
 | @playwright/test | 1.63.0 |
 | electron-builder | 26.15.3 (the `latest` tag; 26.17.0 is on a side tag) |
 | @types/node | 22.20.4 |
+| @types/vscode | 1.146.0 (2026-11-11), added in M4c.2 for the extension |
+| @vscode/vsce | 4.1.1 (2026-11-12), M4c.2: packs the `.vsix`, never publishes |
+| @vscode/test-electron | 3.1.0 (2026-07-24), M4c.2: the extension's test host |
+| VS Code for the extension's test host | 1.146.0 (built 2026-11-10); `engines.vscode` is `^1.146.0` |
 | modernc.org/sqlite | v1.59.0, added to `go.mod` in M2 when first imported (v1.60.x is younger than 14 days) |
 | github.com/go-webauthn/webauthn | v0.18.2 (2026-09-19), added in M4b.2 for passkeys |
 | golang.org/x/crypto | v0.58.0 (2026-10-09; v0.59.0 was 12 days old), added in M4b.2 for Argon2id |
@@ -633,6 +637,32 @@ the native dialogs and the sender's lifecycle; `desktop/src/binary.ts` resolves 
   database file (14)") while a second Go test run loaded the PC; `go test -count=5 -run` of that
   test alone passed, and the branch changes no Go.
 
+
+### M4c.2 the extension and `adad` (2026-12-04, #199)
+
+Implemented, not yet verified on CI. `vscode/` is the VS Code extension: it runs only on the
+user's machine (`extensionKind: ["ui"]`, no virtual workspaces, limited support in Restricted
+Mode), connects to an `adad` already running at the user's endpoint, else starts the binary that
+the user's own `adanext.coordinatorPath` (application-scoped, read from its global value) or
+`ADANEXT_ADAD` names, absolute paths only, and shows connected, starting, not found or failed in
+the status bar. It never stops `adad`. The shared client's requests now go only over the
+authenticated endpoint (decisions log, 2026-12-04, M4c.2).
+
+- `bash scripts/check.sh` on Windows (the branch's tree, `main` at `1042536`), run with
+  `GOFLAGS=-p=2`: all checks passed; ui 370 tests, client-node 48 passed and 4 skipped
+  (POSIX-only), desktop 73, desktop end-to-end 13, vscode 15, the `.vsix` packed (22 files) with
+  the extension, the shared client and the UI bundle and nothing else, and the extension host
+  (VS Code 1.146.0) passed its three scenarios: a workspace naming the real `adad` alone starts
+  nothing and reports not found; the user's setting starts `adad`, which still answers after the
+  host exits; with no setting the running `adad` is found. `go test -race` did not run (no cgo).
+- Two earlier runs on this PC stopped for memory, not tests: a Vitest worker crashed while
+  starting (0xC0000409), then three Go test binaries failed to link ("cannot allocate memory")
+  with the PC's commit charge at 149 of 166 GB from other work. The run above, with fewer Go
+  packages at once, passed.
+- The first host run found that VS Code's extension host sent the client's request over TCP to
+  localhost port 80 instead of the endpoint; the tests in `client-node/src/adad.test.ts` now
+  simulate that host and see nothing sent.
+- Not yet run: the Linux host run under xvfb and the windows-latest job on `main`.
 
 ## Decisions log
 
@@ -2534,6 +2564,18 @@ the native dialogs and the sender's lifecycle; `desktop/src/binary.ts` resolves 
   latch moved into the dispatcher keyed by the caller, as the slice says, and a drop (a reload)
   keeps it. Reason: the binary a client starts is never one the working directory can choose
   (the M4c entry above), and an error on screen beats a window that never opens.
+- **2026-12-04, M4c.2: which adad the extension starts, and requests only over the endpoint
+  (#199).** The user's own `adanext.coordinatorPath` comes before `ADANEXT_ADAD`, since the
+  setting is what the extension's users set; a value that is not an absolute path is "not found"
+  and never a reason to try the other. A running `adad` at the user's endpoint is used without
+  looking for any binary, so `client-node` now finds the endpoint from the state directory and
+  name alone (`coordinatorLocation`). VS Code's extension host routes HTTP requests through its
+  own proxy agent, which dropped the client's authenticated connection: a request from the
+  extension went over TCP to whatever listened on localhost port 80, skipping the endpoint's
+  handshake. Every request of the shared client now goes through an agent whose connections are
+  the endpoint's, and a request handed any other connection is destroyed before a byte is
+  written. Reason: a local client must never send the owner's calls to, or trust answers from,
+  anything but the `adad` that proved itself on the user's endpoint.
 
 ## Owner actions pending
 

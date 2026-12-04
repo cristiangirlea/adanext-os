@@ -95,6 +95,31 @@ async function readEndpointToken(stateDir: string): Promise<Buffer> {
 
 // No socket is returned to http until the proof has been checked. Returning the
 // connecting socket here would let Node flush buffered request headers early.
+// The connections that passed the endpoint handshake. A request is sent only over one of them.
+const authenticated = new WeakSet<object>();
+
+// An agent whose every connection is the endpoint's: a host that routes requests through its own
+// agent (an editor's proxy support) keeps a request's agent for a direct connection.
+class EndpointAgent extends http.Agent {
+  constructor(private readonly connect: NonNullable<http.RequestOptions["createConnection"]>) {
+    super({ keepAlive: false });
+  }
+  override createConnection(...args: Parameters<NonNullable<http.RequestOptions["createConnection"]>>) {
+    return this.connect(...args);
+  }
+}
+
+// http.request over the authenticated endpoint. Should the request be given any other connection,
+// by a host that patches http, it is destroyed before a byte is written.
+export function endpointRequest(socketPath: string, timeoutMs: number, options: http.RequestOptions, callback: (res: http.IncomingMessage) => void): http.ClientRequest {
+  const connect = endpointConnection(socketPath, timeoutMs);
+  const req = http.request({ ...options, createConnection: connect, agent: new EndpointAgent(connect) }, callback);
+  req.on("socket", (socket) => {
+    if (!authenticated.has(socket)) req.destroy(new EndpointAuthenticationError());
+  });
+  return req;
+}
+
 export function endpointConnection(socketPath: string, timeoutMs = 5000): NonNullable<http.RequestOptions["createConnection"]> {
   return (_options, callback) => {
     const socket = net.createConnection(socketPath);
@@ -112,7 +137,7 @@ export function endpointConnection(socketPath: string, timeoutMs = 5000): NonNul
       socket.removeListener("data", receive);
       socket.removeListener("end", ended);
       if (error) { socket.destroy(); callback(error, socket); }
-      else { callback(null, socket); }
+      else { authenticated.add(socket); callback(null, socket); }
     };
     const ended = () => finish(new EndpointAuthenticationError());
     let key: Buffer;
@@ -248,7 +273,7 @@ export function call(socketPath: string, request: Call): Promise<unknown> {
     }
     if (request.revision !== undefined) headers["If-Match"] = `"${request.revision}"`;
     if (request.idempotent) headers["Idempotency-Key"] = randomUUID();
-    const req = http.request({ createConnection: endpointConnection(socketPath, request.timeoutMs), method: request.method, path: request.path, headers }, (res) => {
+    const req = endpointRequest(socketPath, request.timeoutMs ?? 5000, { method: request.method, path: request.path, headers }, (res) => {
       const status = res.statusCode ?? 0;
       const ok = status >= 200 && status < 300;
       readJSON(res, request.limit ?? responseLimit).then(
@@ -286,7 +311,7 @@ export interface TextAnswer {
 // bytes are kept and the rest is not read. A refusal is JSON and rejects as call does.
 export function callText(socketPath: string, path: string, limit: number, timeoutMs = requestTimeoutMs): Promise<TextAnswer> {
   return new Promise((resolve, reject) => {
-    const req = http.request({ createConnection: endpointConnection(socketPath, timeoutMs), method: "GET", path, headers: { Accept: "application/octet-stream, application/json" } }, (res) => {
+    const req = endpointRequest(socketPath, timeoutMs, { method: "GET", path, headers: { Accept: "application/octet-stream, application/json" } }, (res) => {
       const status = res.statusCode ?? 0;
       if (status < 200 || status >= 300) {
         readJSON(res, responseLimit).then(
@@ -342,15 +367,23 @@ export interface CoordinatorConfig {
 
 // The caller names the binary: the desktop its own, the editor the one its user configured. There
 // is no fallback here, so a client never starts a program it did not choose.
-export function coordinatorConfig(env: NodeJS.ProcessEnv, binary: string, home: string, platform = process.platform): CoordinatorConfig {
+// Where the user's coordinator keeps its state and listens; finding a running one needs no binary.
+export type CoordinatorLocation = Pick<CoordinatorConfig, "stateDir" | "name">;
+
+export function coordinatorLocation(env: NodeJS.ProcessEnv, home: string, platform = process.platform): CoordinatorLocation {
   const p = platform === "win32" ? path.win32 : path.posix;
-  // On Windows a drive path only: a UNC or device path would start a program from elsewhere.
-  if (!p.isAbsolute(binary) || (platform === "win32" && !/^[A-Za-z]:[\\/]/.test(binary))) throw new Error("the coordinator binary must be an absolute path");
   const base = platform === "win32" ? env.LOCALAPPDATA : (env.XDG_STATE_HOME && p.isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : p.join(home, ".local", "state"));
   if (!base && !env.ADANEXT_STATE_DIR) throw new Error("LOCALAPPDATA is not set");
   const stateDir = env.ADANEXT_STATE_DIR || p.join(base!, platform === "win32" ? "AdaNext" : "adanext");
   if (!p.isAbsolute(stateDir)) throw new Error("the coordinator state directory must be absolute");
-  const name = env.ADANEXT_NAME || "adad";
+  return { stateDir, name: env.ADANEXT_NAME || "adad" };
+}
+
+export function coordinatorConfig(env: NodeJS.ProcessEnv, binary: string, home: string, platform = process.platform): CoordinatorConfig {
+  const p = platform === "win32" ? path.win32 : path.posix;
+  // On Windows a drive path only: a UNC or device path would start a program from elsewhere.
+  if (!p.isAbsolute(binary) || (platform === "win32" && !/^[A-Za-z]:[\\/]/.test(binary))) throw new Error("the coordinator binary must be an absolute path");
+  const { stateDir, name } = coordinatorLocation(env, home, platform);
   const args = ["-state-dir", stateDir, "-name", name, "-detach"];
   if (env.ADANEXT_ENGINE) args.push("-engine", env.ADANEXT_ENGINE);
   if (env.ADANEXT_ENGINE_SHA256) args.push("-engine-sha256", env.ADANEXT_ENGINE_SHA256);
@@ -371,7 +404,7 @@ export async function currentSID(): Promise<string> {
   return parseSID(stdout);
 }
 
-export function endpoint(config: CoordinatorConfig, platform = process.platform, sid?: string): string {
+export function endpoint(config: CoordinatorLocation, platform = process.platform, sid?: string): string {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(config.name)) throw new Error("invalid coordinator endpoint name");
   if (platform === "win32") {
     if (!sid || !/^S-1-\d+(?:-\d+)+$/.test(sid)) throw new Error("a user SID is required");
