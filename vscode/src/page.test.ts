@@ -65,6 +65,11 @@ describe("the webview's page", () => {
     expect(() => pageHtml(built, { base, cspSource: source, nonce, probe: "</script><script>" })).toThrow();
   });
 
+  it("copies a probe holding replacement patterns as it is", () => {
+    const probe = "var a = '$&' + \"$'\" + '$`';";
+    expect(pageHtml(built, { base, cspSource: source, nonce, probe })).toContain(`<script nonce="${nonce}">${probe}</script>`);
+  });
+
   it("refuses a page it cannot rewrite, and values that would break out of the policy or an attribute", () => {
     expect(() => pageHtml(built.replace(/<meta\s+http-equiv[\s\S]*?\/>/, ""), { base, cspSource: source, nonce })).toThrow(/policy/);
     expect(() => pageHtml(built.replace('<meta charset="utf-8" />', ""), { base, cspSource: source, nonce })).toThrow(/charset/);

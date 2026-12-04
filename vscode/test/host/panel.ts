@@ -15,7 +15,13 @@ function fail(message: string): never {
 
 export async function panelScenario(api: AdaExtension): Promise<void> {
   if (!api.panels) fail("the extension offers no test view in the test mode");
-  await vscode.commands.executeCommand("adanext.open");
+  // "Ada: Open" twice at once gives one panel.
+  await Promise.all([vscode.commands.executeCommand("adanext.open"), vscode.commands.executeCommand("adanext.open")]);
+  // The host hears of new tabs a moment after they open; a second panel would show by then too.
+  const adaTabs = () => vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter((tab) => tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith("adanext.ada"));
+  for (let i = 0; i < 20 && adaTabs().length === 0; i++) await delay(250);
+  await delay(1000);
+  if (adaTabs().length !== 1) fail(`two quick opens made ${adaTabs().length} panels`);
   const view = await api.panels.open(probeSource);
 
   const csp = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(view.html)?.[1] ?? fail("the page has no policy");

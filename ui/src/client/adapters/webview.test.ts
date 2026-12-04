@@ -9,11 +9,14 @@ type Posted = { type: string; id: number; method: string; args: unknown[] };
 
 function host() {
   const posted: Posted[] = [];
+  const loaded: unknown[] = [];
   const target = new EventTarget();
   return {
     posted,
+    loaded,
     target,
-    api: { postMessage: (message: unknown) => { posted.push(message as Posted); } },
+    // The page's start goes to loaded, its calls to posted.
+    api: { postMessage: (message: unknown) => { ((message as Posted).type === "loaded" ? loaded : posted).push(message as Posted); } },
     send: (data: unknown) => target.dispatchEvent(new MessageEvent("message", { data })),
   };
 }
@@ -37,6 +40,9 @@ describe("the webview adapter", () => {
     const h = host();
     const client = createWebviewClient(h.api, h.target);
     expect(client.channel).toBe("editor");
+    // The panel hears of the page's start before any call.
+    expect(h.loaded).toEqual([{ type: "loaded" }]);
+    expect(h.posted).toEqual([]);
     const tasks = client.listTasks();
     const task = client.getTask("t1");
     expect(h.posted.map((p) => [p.type, p.method, p.args])).toEqual([["call", "listTasks", []], ["call", "getTask", ["t1"]]]);

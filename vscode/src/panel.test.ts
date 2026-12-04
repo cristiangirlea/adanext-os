@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BridgeResult } from "../../ui/src/client/api";
-import { createPanelHandler, restrictedMethods } from "./panel";
+import { createPanelHandler, createPanelSession, offersTestView, restricted, restrictedMethods } from "./panel";
 
 // The panel's side of the webview's messages: a call with an integer id goes to the dispatcher
 // with the panel's caller, anything else is dropped, and Restricted Mode refuses import and start
@@ -43,18 +43,79 @@ describe("the panel's message handler", () => {
     expect(d.seen).toEqual([]);
   });
 
-  it("refuses import and start in Restricted Mode, and nothing else", async () => {
-    expect([...restrictedMethods].sort()).toEqual(["chooseFolder", "importFolder", "inspectFolder", "snapshot", "start"]);
+  it("refuses import and anything that starts a run in Restricted Mode, and nothing else", async () => {
+    expect([...restrictedMethods].sort()).toEqual(["chooseFolder", "importFolder", "inspectFolder", "refine", "snapshot", "start"]);
+    expect(restricted("decide", ["a1", "allow"])).toBe(true);
+    expect(restricted("decide", ["a1", "deny"])).toBe(false);
+    for (const method of ["listTasks", "getTask", "cancel", "accept", "addFinding", "subscribe", "listAccounts", 42]) expect(restricted(method, []), String(method)).toBe(false);
     const d = dispatcher();
     let trusted = false;
     const handle = createPanelHandler(d, caller, () => trusted);
     for (const method of restrictedMethods) {
       expect(await handle({ type: "call", id: 1, method, args: [] })).toMatchObject({ type: "result", id: 1, result: { ok: false, error: { code: "restricted_mode" } } });
     }
+    expect(await handle({ type: "call", id: 1, method: "decide", args: ["a1", "allow"] })).toMatchObject({ result: { ok: false, error: { code: "restricted_mode" } } });
     expect(d.seen).toEqual([]);
     await handle({ type: "call", id: 2, method: "listTasks", args: [] });
     trusted = true;
     await handle({ type: "call", id: 3, method: "start", args: [] });
     expect(d.seen.map((s) => s.method)).toEqual(["listTasks", "start"]);
+  });
+});
+
+function sessionDispatcher() {
+  const log: string[] = [];
+  let release = () => {};
+  return {
+    log,
+    release: () => release(),
+    handle: (_caller: { id: string }, method: unknown): Promise<BridgeResult<unknown>> => {
+      log.push(`handle:${String(method)}`);
+      return new Promise((resolve) => { release = () => resolve({ ok: true, value: null }); });
+    },
+    drop: (id: string) => { log.push(`drop:${id}`); },
+    close: () => { log.push("close"); },
+  };
+}
+
+describe("a panel's session", () => {
+  it("closes the streams of a page before it when a page starts in the same panel", async () => {
+    const d = sessionDispatcher();
+    const session = createPanelSession({ dispatcher: d, caller, trusted: () => true, post: () => {} });
+    await session.receive({ type: "loaded" });
+    expect(d.log).toEqual(["drop:panel-1"]);
+  });
+
+  it("closes its streams and the dispatcher when the panel closes, and drops answers still in flight", async () => {
+    const d = sessionDispatcher();
+    const posted: unknown[] = [];
+    const session = createPanelSession({ dispatcher: d, caller, trusted: () => true, post: (m) => posted.push(m) });
+    const pending = session.receive({ type: "call", id: 1, method: "listTasks", args: [] });
+    session.dispose();
+    session.dispose();
+    d.release();
+    await pending;
+    await session.receive({ type: "call", id: 2, method: "listTasks", args: [] });
+    expect(posted).toEqual([]);
+    expect(d.log).toEqual(["handle:listTasks", "drop:panel-1", "close"]);
+  });
+
+  it("posts the answer of an open panel", async () => {
+    const d = sessionDispatcher();
+    const posted: unknown[] = [];
+    const session = createPanelSession({ dispatcher: d, caller, trusted: () => true, post: (m) => posted.push(m) });
+    const pending = session.receive({ type: "call", id: 4, method: "listTasks", args: [] });
+    d.release();
+    await pending;
+    expect(posted).toEqual([{ type: "result", id: 4, result: { ok: true, value: null } }]);
+  });
+});
+
+describe("the test view", () => {
+  it("is offered only in VS Code's test mode", () => {
+    // vscode.ExtensionMode: Production 1, Development 2, Test 3.
+    expect(offersTestView(3, 3)).toBe(true);
+    expect(offersTestView(1, 3)).toBe(false);
+    expect(offersTestView(2, 3)).toBe(false);
   });
 });

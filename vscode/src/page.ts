@@ -40,13 +40,14 @@ export function pageHtml(index: string, options: PageOptions): string {
   let html = index.replace(/<!--[\s\S]*?-->/g, "");
   const meta = /<meta\s+http-equiv="Content-Security-Policy"\s+content="[^"]*"\s*\/?>/g;
   if ((html.match(meta) ?? []).length !== 1) throw new Error("the built page does not carry exactly one policy");
-  html = html.replace(meta, `<meta http-equiv="Content-Security-Policy" content="${csp}" />`);
+  // Replacements are functions: a string would read "$&" and the like in them as patterns.
+  html = html.replace(meta, () => `<meta http-equiv="Content-Security-Policy" content="${csp}" />`);
 
   const charset = '<meta charset="utf-8" />';
   if (html.split(charset).length !== 2) throw new Error("the built page does not start with its charset");
   const scripts = html.match(/<script\b/g) ?? [];
   if (scripts.length < 2) throw new Error("the built page lacks its theme script or module");
-  html = html.replace(/<script\b/g, `<script nonce="${options.nonce}"`);
+  html = html.replace(/<script\b/g, () => `<script nonce="${options.nonce}"`);
   const probe = options.probe === undefined ? "" : `\n    <script nonce="${options.nonce}">${options.probe}</script>`;
-  return html.replace(charset, `${charset}\n    <base href="${options.base}">${probe}`);
+  return html.replace(charset, () => `${charset}\n    <base href="${options.base}">${probe}`);
 }

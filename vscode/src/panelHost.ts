@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import * as vscode from "vscode";
 import { createDispatcher, editorMethods, type Caller } from "../../client-node/src/dispatcher";
 import { pageHtml } from "./page";
-import { createPanelHandler } from "./panel";
+import { createPanelSession, offersTestView } from "./panel";
 
 // "Ada: Open": the shared UI in one webview panel. The page holds no token and has no network;
 // each of its calls goes through this panel's dispatcher, which has the editor's allowlist and
@@ -27,13 +27,23 @@ export interface Panels {
 
 export function createPanels(context: vscode.ExtensionContext, socket: () => Promise<string>): Panels {
   const ui = vscode.Uri.joinPath(context.extensionUri, "dist", "ui");
-  let current: { panel: vscode.WebviewPanel; test?: TestPanel } | undefined;
+  type Entry = { panel: vscode.WebviewPanel; test?: TestPanel };
+  let current: Entry | undefined;
+  // A second "Ada: Open" while the first is still reading the page gets the same panel.
+  let opening: Promise<Entry> | undefined;
 
-  const open = async (probe?: string): Promise<{ panel: vscode.WebviewPanel; test?: TestPanel }> => {
+  const open = (probe?: string): Promise<Entry> => {
     if (current) {
       current.panel.reveal();
-      return current;
+      return Promise.resolve(current);
     }
+    opening ??= create(probe).finally(() => {
+      opening = undefined;
+    });
+    return opening;
+  };
+
+  const create = async (probe?: string): Promise<Entry> => {
     const index = await readFile(vscode.Uri.joinPath(ui, "index.html").fsPath, "utf8");
     const dispatcher = createDispatcher<Caller>({ socketPath: await socket(), allow: editorMethods });
     const panel = vscode.window.createWebviewPanel("adanext.ada", "Ada", vscode.ViewColumn.Active, {
@@ -50,10 +60,12 @@ export function createPanels(context: vscode.ExtensionContext, socket: () => Pro
       push: (subId, message) => void panel.webview.postMessage({ type: "event", subId, message }),
       alive: () => !disposed,
     };
-    const handle = createPanelHandler(dispatcher, caller, () => vscode.workspace.isTrusted);
+    const session = createPanelSession({ dispatcher, caller, trusted: () => vscode.workspace.isTrusted, post: (message) => void panel.webview.postMessage(message) });
+    // The panel's own listeners go with it, not with the extension.
+    const own: vscode.Disposable[] = [];
     const replies: Record<string, unknown>[] = [];
     const waiters = new Set<(reply: Record<string, unknown>) => void>();
-    const entry: { panel: vscode.WebviewPanel; test?: TestPanel } = { panel };
+    const entry: Entry = { panel };
 
     panel.webview.onDidReceiveMessage(async (message: unknown) => {
       if (probe !== undefined && typeof message === "object" && message !== null && (message as { type?: unknown }).type === "probe") {
@@ -61,15 +73,14 @@ export function createPanels(context: vscode.ExtensionContext, socket: () => Pro
         for (const waiter of [...waiters]) waiter(message as Record<string, unknown>);
         return;
       }
-      const answer = await handle(message);
-      if (answer && !disposed) void panel.webview.postMessage(answer);
-    }, undefined, context.subscriptions);
+      await session.receive(message);
+    }, undefined, own);
     panel.onDidDispose(() => {
       disposed = true;
-      dispatcher.drop(caller.id);
-      dispatcher.close();
+      session.dispose();
+      for (const d of own.splice(0)) d.dispose();
       if (current === entry) current = undefined;
-    }, undefined, context.subscriptions);
+    }, undefined, own);
 
     const html = pageHtml(index, {
       base: `${panel.webview.asWebviewUri(ui).toString()}/`,
@@ -106,7 +117,7 @@ export function createPanels(context: vscode.ExtensionContext, socket: () => Pro
   };
 
   const panels: Panels = { show: async () => { await open(); } };
-  if (context.extensionMode === vscode.ExtensionMode.Test) {
+  if (offersTestView(context.extensionMode, vscode.ExtensionMode.Test)) {
     panels.test = {
       open: async (probe) => {
         current?.panel.dispose();

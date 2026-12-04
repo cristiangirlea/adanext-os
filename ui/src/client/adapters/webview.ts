@@ -5,8 +5,10 @@ import { createApi, type Ipc } from "./bridgeApi";
 // The editor's adapter: inside the extension's webview the page has no network (its policy has
 // no connect-src) and reaches adad only through the extension. Each call is posted as
 // {type: "call", id, method, args} and answered by {type: "result", id, result}; events come as
-// {type: "event", subId, message}. The extension checks every call against its allowlist. This
-// is the only module that may name the webview's host API (ui/src/boundary.test.ts).
+// {type: "event", subId, message}. {type: "loaded"} first tells the panel a page started, so it
+// closes the streams of a page before it. The extension checks every call against its
+// allowlist. This is the only module that may name the webview's host API
+// (ui/src/boundary.test.ts).
 
 export interface WebviewHost {
   postMessage(message: unknown): void;
@@ -70,6 +72,8 @@ function webviewIpc(host: WebviewHost, target: EventTarget): Ipc {
 
 // host and target are the webview's API and window; tests pass their own.
 export function createWebviewClient(host?: WebviewHost, target: EventTarget = window): AdaClient {
-  const api = createApi(webviewIpc(host ?? acquire()!(), target), crypto.randomUUID());
+  const webview = host ?? acquire()!();
+  webview.postMessage({ type: "loaded" });
+  const api = createApi(webviewIpc(webview, target), crypto.randomUUID());
   return createShellClient(() => api, "editor");
 }

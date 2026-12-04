@@ -4,11 +4,19 @@ import type { BridgeResult } from "../../ui/src/client/api";
 // The panel's side of the webview's messages. The page posts {type: "call", id, method, args};
 // the panel answers {type: "result", id, result} from the shared dispatcher, which refuses any
 // method off the editor's allowlist and checks the arguments. Anything without a usable id has
-// nowhere to be answered and is dropped.
+// nowhere to be answered and is dropped. A page posts {type: "loaded"} when it starts: the
+// streams a page before it in the same panel opened are closed then.
 
-// In Restricted Mode the panel shows tasks and refuses import and start (package.json's
-// untrustedWorkspaces), before the dispatcher sees them.
-export const restrictedMethods: ReadonlySet<string> = new Set(["start", "chooseFolder", "inspectFolder", "importFolder", "snapshot"]);
+// In Restricted Mode the panel shows tasks and refuses import and anything that starts an engine
+// run (package.json's untrustedWorkspaces), before the dispatcher sees it: a start, a refine
+// (a new attempt) and a decision that allows a waiting start.
+export const restrictedMethods: ReadonlySet<string> = new Set(["start", "refine", "chooseFolder", "inspectFolder", "importFolder", "snapshot"]);
+
+export function restricted(method: unknown, args: unknown): boolean {
+  if (typeof method !== "string") return false;
+  if (method === "decide") return Array.isArray(args) && args[1] === "allow";
+  return restrictedMethods.has(method);
+}
 
 export interface PanelResult {
   type: "result";
@@ -16,10 +24,13 @@ export interface PanelResult {
   result: BridgeResult<unknown>;
 }
 
+function record(message: unknown): Record<string, unknown> | undefined {
+  return typeof message === "object" && message !== null ? (message as Record<string, unknown>) : undefined;
+}
+
 function call(message: unknown): { id: number; method: unknown; args: unknown } | undefined {
-  if (typeof message !== "object" || message === null) return undefined;
-  const m = message as Record<string, unknown>;
-  if (m.type !== "call" || typeof m.id !== "number" || !Number.isSafeInteger(m.id) || m.id < 1) return undefined;
+  const m = record(message);
+  if (!m || m.type !== "call" || typeof m.id !== "number" || !Number.isSafeInteger(m.id) || m.id < 1) return undefined;
   return { id: m.id, method: m.method, args: m.args };
 }
 
@@ -27,9 +38,43 @@ export function createPanelHandler<C extends Caller>(dispatcher: Pick<Dispatcher
   return async (message) => {
     const c = call(message);
     if (!c) return undefined;
-    if (typeof c.method === "string" && restrictedMethods.has(c.method) && !trusted()) {
-      return { type: "result", id: c.id, result: { ok: false, error: { code: "restricted_mode", status: 0, message: "this workspace is in Restricted Mode: trust it to import or start" } } };
+    if (restricted(c.method, c.args) && !trusted()) {
+      return { type: "result", id: c.id, result: { ok: false, error: { code: "restricted_mode", status: 0, message: "this workspace is in Restricted Mode: trust it to import or start work" } } };
     }
     return { type: "result", id: c.id, result: await dispatcher.handle(caller, c.method, c.args) };
   };
+}
+
+export interface PanelSession {
+  receive(message: unknown): Promise<void>;
+  // The panel closed: its streams close and answers still in flight are dropped.
+  dispose(): void;
+}
+
+// One panel's session with the dispatcher: post sends to the page.
+export function createPanelSession<C extends Caller>(options: { dispatcher: Pick<Dispatcher<C>, "handle" | "drop" | "close">; caller: C; trusted: () => boolean; post: (message: unknown) => void }): PanelSession {
+  const handle = createPanelHandler(options.dispatcher, options.caller, options.trusted);
+  let disposed = false;
+  return {
+    async receive(message) {
+      if (disposed) return;
+      if (record(message)?.type === "loaded") {
+        options.dispatcher.drop(options.caller.id);
+        return;
+      }
+      const answer = await handle(message);
+      if (answer && !disposed) options.post(answer);
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      options.dispatcher.drop(options.caller.id);
+      options.dispatcher.close();
+    },
+  };
+}
+
+// The test host's view of the panel exists only when VS Code runs the extension in its test mode.
+export function offersTestView(mode: number, testMode: number): boolean {
+  return mode === testMode;
 }
