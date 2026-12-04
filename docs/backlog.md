@@ -691,7 +691,7 @@ reaches `adad`: stopping (`stopCounts`, `stop`, `finishQuit`), import roots, mem
 mode, the account and enrollment writes, sessions, the listener and the DNS token. The browser's
 own routes have no dispatcher method, and the editor adapter never fires `onQuitRequested`.
 
-- [ ] **M4c.1 The shared Node client.** No change to what the desktop does, except that a relative
+- [x] **M4c.1 The shared Node client** (#195: #197, 2026-12-04). No change to what the desktop does, except that a relative
   `ADANEXT_ADAD` is refused at startup (decisions log, 2026-12-04, M4c.1). The desktop's
   Electron-free Node code moves to `client-node/`, a private package both the desktop and the
   extension build from source, never published: finding or starting `adad` and the endpoint
