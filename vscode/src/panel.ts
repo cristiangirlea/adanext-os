@@ -55,15 +55,27 @@ export interface PanelSession {
 export function createPanelSession<C extends Caller>(options: { dispatcher: Pick<Dispatcher<C>, "handle" | "drop" | "close">; caller: C; trusted: () => boolean; post: (message: unknown) => void }): PanelSession {
   const handle = createPanelHandler(options.dispatcher, options.caller, options.trusted);
   let disposed = false;
+  // Each page in the panel numbers its calls from 1: an answer goes only to the page that asked.
+  let page = 0;
   return {
     async receive(message) {
       if (disposed) return;
       if (record(message)?.type === "loaded") {
+        page++;
         options.dispatcher.drop(options.caller.id);
         return;
       }
+      const asked = page;
       const answer = await handle(message);
-      if (answer && !disposed) options.post(answer);
+      if (!answer) return;
+      if (asked !== page) {
+        // A subscription the page before a reload opened after it would stream to no one; its id
+        // carries that page's own document id, so closing it touches no stream of the new page.
+        const c = call(message);
+        if (answer.result.ok && c?.method === "subscribe" && Array.isArray(c.args)) void options.dispatcher.handle(options.caller, "unsubscribe", [c.args[0]]);
+        return;
+      }
+      if (!disposed) options.post(answer);
     },
     dispose() {
       if (disposed) return;

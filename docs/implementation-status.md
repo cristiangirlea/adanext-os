@@ -2596,7 +2596,8 @@ with only the bundled UI as a resource root (decisions log, 2026-12-04, M4c.3).
   other keyword or a `;` in it is refused rather than written into the policy. The panel keeps its
   page while hidden (`retainContextWhenHidden`): a torn-down page would reload with new
   subscription ids while the old page's streams stayed open; a page reloaded inside the panel
-  posts `loaded` first, and the panel closes the streams the page before it opened. In Restricted
+  posts `loaded` first, and the panel closes the streams the page before it opened and drops
+  that page's answers still in flight, since each page numbers its calls from 1. In Restricted
   Mode the panel refuses, before the dispatcher, the import calls (`chooseFolder`, `inspectFolder`,
   `importFolder`, `snapshot`) and everything that starts an engine run: `start`, `refine` (a new
   attempt) and a `decide` that allows a waiting start (a deny still passes), as `package.json`

@@ -69,7 +69,11 @@ function sessionDispatcher() {
   return {
     log,
     release: () => release(),
-    handle: (_caller: { id: string }, method: unknown): Promise<BridgeResult<unknown>> => {
+    handle: (_caller: { id: string }, method: unknown, args?: unknown): Promise<BridgeResult<unknown>> => {
+      if (method === "unsubscribe") {
+        log.push(`handle:unsubscribe:${String((args as unknown[])[0])}`);
+        return Promise.resolve({ ok: true, value: null });
+      }
       log.push(`handle:${String(method)}`);
       return new Promise((resolve) => { release = () => resolve({ ok: true, value: null }); });
     },
@@ -98,6 +102,34 @@ describe("a panel's session", () => {
     await session.receive({ type: "call", id: 2, method: "listTasks", args: [] });
     expect(posted).toEqual([]);
     expect(d.log).toEqual(["handle:listTasks", "drop:panel-1", "close"]);
+  });
+
+  it("never posts an answer to a call of the page before a reload", async () => {
+    const d = sessionDispatcher();
+    const posted: unknown[] = [];
+    const session = createPanelSession({ dispatcher: d, caller, trusted: () => true, post: (m) => posted.push(m) });
+    const old = session.receive({ type: "call", id: 1, method: "listTasks", args: [] });
+    const releaseOld = d.release;
+    await session.receive({ type: "loaded" });
+    releaseOld();
+    await old;
+    expect(posted).toEqual([]);
+    // The new page's own call 1 is answered.
+    const fresh = session.receive({ type: "call", id: 1, method: "listTasks", args: [] });
+    d.release();
+    await fresh;
+    expect(posted).toEqual([{ type: "result", id: 1, result: { ok: true, value: null } }]);
+  });
+
+  it("closes a stream that the page before a reload opened after the reload", async () => {
+    const d = sessionDispatcher();
+    const session = createPanelSession({ dispatcher: d, caller, trusted: () => true, post: () => {} });
+    const old = session.receive({ type: "call", id: 1, method: "subscribe", args: ["sold-1", "a1"] });
+    const releaseOld = d.release;
+    await session.receive({ type: "loaded" });
+    releaseOld();
+    await old;
+    expect(d.log).toEqual(["handle:subscribe", "drop:panel-1", "handle:unsubscribe:sold-1"]);
   });
 
   it("posts the answer of an open panel", async () => {
