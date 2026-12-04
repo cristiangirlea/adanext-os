@@ -674,7 +674,22 @@ through the shared dispatcher with the editor's allowlist; events come back the 
 has no token and no network: the extension serves it under its own policy (`vscode/src/page.ts`)
 with only the bundled UI as a resource root (decisions log, 2026-12-04, M4c.3).
 
-- EVIDENCE
+- `bash scripts/check.sh` on Windows (the branch's tree, `main` at `77fd7f0`), run with
+  `GOFLAGS=-p=2`: all checks passed; ui 390 tests (the preload's BridgeApi tests among them, moved
+  from desktop/), client-node 48 passed and 4 skipped (POSIX-only), desktop 64, desktop end-to-end
+  13, vscode 30, the `.vsix` packed (22 files), and the extension host (VS Code 1.146.0) passed
+  its four scenarios. The new one opens "Ada: Open" twice at once and finds one panel; inside the
+  page, through a probe that only the test mode accepts, the page runs under the editor's policy
+  with no violation, the theme set and both bundled fonts loaded; calls cross the webview to
+  `adad`: a task started with `auto` above the project's default waits, is allowed from the panel
+  by its actor and runs, and its events reach the page; an unknown method, a malformed argument,
+  `stop`, `finishQuit`, `stopCounts`, import roots, a default mode, an account write, sessions,
+  the listener and the DNS token are refused by the extension, and `adad` still runs after.
+  `go test -race` did not run (no cgo).
+- The host runs with workspace trust off, so Restricted Mode's refusals (`start`, `refine`, an
+  allowing `decide`, the import calls) are covered by `vscode/src/panel.test.ts` only, and a
+  reload inside the panel by the session's unit tests only.
+- Not yet run: the Linux host run under xvfb and the windows-latest job on `main`.
 
 ## Decisions log
 
