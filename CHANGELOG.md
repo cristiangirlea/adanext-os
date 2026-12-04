@@ -1,11 +1,12 @@
 # Changelog
 
-What changed in AdaNext OS, newest first. Each pull request that changes what Ada does adds its
-line under Unreleased (see `AGENTS.md`); a release moves those lines into its own section. The
+What changed in AdaNext OS, newest first, in the
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format with groups by milestone. Lines
+go under Unreleased (see `AGENTS.md`); a release moves them into its own section. The
 plan and the reasons behind each change are in `docs/plan.md` and the decisions log of
 `docs/implementation-status.md`.
 
-## Unreleased
+## [Unreleased]
 
 ### M4b Web access
 
@@ -28,10 +29,11 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   once, a project's New and Settings links are apart, the review and activity fit a narrow middle
   column, and an experience card that cannot be read draws nothing (#191).
 
-## 0.1.0 (2026-12-01), developer preview
+## [0.1.0] - 2026-12-01
 
-The first tagged version, built and run from source (`README.md`, Building). There is no
-installer or package yet (M9), and agents run locally only (the virtual machine is M5).
+A developer preview: the first tagged version, built and run from source (`README.md`,
+Building). There is no installer or package yet (M9), and agents run locally only (the
+virtual machine is M5).
 
 ### M4b Web access
 
@@ -128,3 +130,6 @@ installer or package yet (M9), and agents run locally only (the virtual machine 
 
 - Bootstrapped as a public MIT repository with `AGENTS.md`, and CI on GitHub's runners (#1, #12,
   #13, #14).
+
+[Unreleased]: https://github.com/cristiangirlea/adanext-os/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/cristiangirlea/adanext-os/releases/tag/v0.1.0

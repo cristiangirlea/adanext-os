@@ -96,5 +96,11 @@ one here. Keep `GOFLAGS=-p=4`, and cap Vitest and Playwright workers when they a
   comments or docs. Use the configured git identity; check `git config user.email` first.
 - Tests first, seen failing. Files are LF (`.gitattributes`). Secrets are never read, printed or
   committed. Small diffs; don't restyle what you didn't change.
-- A pull request that changes what Ada does, or records a decision, adds a line with its number under
-  Unreleased in `CHANGELOG.md`: its milestone's group, or Fixes and hardening for a fix to earlier work.
+- **Changelog and releases.** `CHANGELOG.md` follows Keep a Changelog, grouped by milestone (Fixes
+  and hardening for a fix to earlier work). A change to what Ada does, or a decision, has its line
+  with its PR number under `## [Unreleased]`, added in one Markdown-only changelog PR after the code
+  PRs merge (one per batch; CI-, test- and internal-docs-only changes skip it). A release, only when
+  a maintainer asks, is a prep PR that moves those lines under `## [X.Y.Z] - YYYY-MM-DD`, leaves
+  Unreleased empty, updates the compare links and every place naming the version, and says "Part
+  of #N", never a closing keyword; after it merges with CI green, a maintainer tags `vX.Y.Z` on that
+  merge commit and the GitHub release notes are that section.
