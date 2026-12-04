@@ -620,7 +620,7 @@ Evidence, left for the supervisor:
 
 ### M4c.1 the shared Node client (2026-12-04, #195)
 
-Implemented, not yet verified on CI. `client-node/` holds the Node code the desktop and the
+Implemented; merged as PR #197 (`1042536`, head `bde90d5`) with CI green on ubuntu-latest. `client-node/` holds the Node code the desktop and the
 extension share: finding or starting `adad` (`coordinatorConfig` takes an absolute binary, `adad`
 starts in the state directory), the SSE client, and `createDispatcher`, which refuses a method off
 the shell's allowlist (`desktopMethods`, `editorMethods`) before reading its arguments and keeps

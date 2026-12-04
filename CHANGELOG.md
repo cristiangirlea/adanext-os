@@ -8,6 +8,15 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
 
 ## [Unreleased]
 
+### M4c Editor integration
+
+- The plan for editor integration, VS Code first: five slices, starting before M4's Ubuntu
+  demonstration. The editor is one more local client of `adad` that offers the workspace, task
+  starts and decisions, while stopping `adad` and the owner's settings stay in the desktop (#194).
+- The desktop and the coming editor extension share one Node client of `adad`. The desktop now
+  refuses a relative `ADANEXT_ADAD` at startup with an error dialog, instead of looking it up on
+  PATH or in the working directory; unset, it still starts the `adad` beside the app (#197).
+
 ### M4b Web access
 
 - Certificates from Let's Encrypt: `adad` issues and renews the listener's certificate through
