@@ -6,7 +6,8 @@ import { mkdir, mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { call, coordinatorConfig, currentSID, endpoint, endpointPresent, waitForExit } from "../src/adad";
+import { call, coordinatorConfig, currentSID, endpoint, endpointPresent, waitForExit } from "../../client-node/src/adad";
+import { desktopBinary } from "../src/binary";
 import type { Task, AttemptEvent } from "../../ui/src/client/api";
 
 // The end-to-end fixture: a scratch state directory seeded by testseed, the fakeengine build of
@@ -69,7 +70,7 @@ export class Fixture {
     const grant = await call(this.socket, { method: "POST", path: "/v1/import-roots", body: { path: root, label: "Granted folders" }, idempotent: true }) as { id: string };
     await call(this.socket, { method: "PUT", path: `/v1/import-roots/${grant.id}/grants/local`, idempotent: true });
   }
-  config() { return coordinatorConfig(this.env, bin!, os.homedir()); }
+  config() { return coordinatorConfig(this.env, desktopBinary(this.env, bin!), os.homedir()); }
   async launch() {
     const profile = await mkdtemp(path.join(this.state, "electron-"));
     const app = await _electron.launch({ args: [path.resolve("."), `--user-data-dir=${profile}`], env: this.env });

@@ -4,6 +4,7 @@
 /out/
 /.engine/
 /coverage/
+client-node/node_modules/
 desktop/node_modules/
 desktop/dist/
 desktop/out/

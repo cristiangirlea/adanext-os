@@ -3,7 +3,8 @@ import path from "node:path";
 import os from "node:os";
 import { pathToFileURL } from "node:url";
 import { createBridge } from "./bridge";
-import { bindEndpoint, coordinatorConfig, currentSID, endpoint, findOrStart, waitForExit } from "./adad";
+import { desktopBinary } from "./binary";
+import { bindEndpoint, coordinatorConfig, currentSID, endpoint, findOrStart, waitForExit } from "../../client-node/src/adad";
 
 // The Electron main process: one window loading the React app built in ../ui, a typed bridge to
 // adad over its per-user pipe or socket. adad is detached, with no inherited stdio;
@@ -45,7 +46,7 @@ app.on("web-contents-created", (_event, contents) => {
 });
 
 void app.whenReady().then(async () => {
-  const config = coordinatorConfig(process.env, path.dirname(app.getPath("exe")), os.homedir());
+  const config = coordinatorConfig(process.env, desktopBinary(process.env, path.dirname(app.getPath("exe"))), os.homedir());
   const suppliedSocket = socketFromArgs(process.argv, process.env);
   const socketPath = suppliedSocket ? bindEndpoint(suppliedSocket, config.stateDir) : endpoint(config, process.platform, process.platform === "win32" ? await currentSID() : undefined);
   bridge = createBridge({ socketPath, pageUrl, chooseFolder: async (event, title) => {
@@ -116,7 +117,11 @@ void app.whenReady().then(async () => {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
-}).catch((error: unknown) => { console.error("ada:", error); app.quit(); });
+}).catch((error: unknown) => {
+  console.error("ada:", error);
+  dialog.showErrorBox("Ada could not start", error instanceof Error ? error.message : String(error));
+  app.quit();
+});
 
 // Closing the window stops nothing: adad runs on its own and keeps the work going. Only
 // "Quit Ada and stop work", once the owner confirms the counts, asks adad to stop.

@@ -1,0 +1,20 @@
+{
+  "name": "ada-client-node",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AdaNext OS's Node client of adad: finding or starting it, the endpoint handshake, the event stream and the request dispatcher. Built from source by the desktop and the editor extension.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": "22.16.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --maxWorkers=2"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "typescript": "7.0.2",
+    "vitest": "5.0.3"
+  }
+}

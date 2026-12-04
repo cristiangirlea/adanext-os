@@ -12,7 +12,7 @@ are in `docs/backlog.md`.
 | M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | #83: online-only metadata is read through the cloud filter (tests, 2026-12-04) |
 | M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's Ubuntu demonstration (#124, open; owner action 13); Windows recorded 2026-12-01. The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
-| M4c Editor integration | not started | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); #92 open | M4c.1 next; starts before M4's Ubuntu demonstration (decisions log, 2026-12-04) |
+| M4c Editor integration | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 implemented (#195, evidence below); #92 open | M4c.2 next |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
 | M5 VMware execution | not started | | Packer and VM storage location, see below |
 | M6 Resume intelligence | not started | The citation support check in `docs/backlog.md` (#133; #131 open) | |
@@ -613,6 +613,25 @@ Evidence, left for the supervisor:
 - Playwright flow: green on the pull request's ubuntu-latest job (run 46677783859, 2026-12-01,
   `8dc93fd`, 13 passed under xvfb) and on the windows-latest job of the push to `main` (run
   46677654040, `83ebe92`, 13 passed).
+
+### M4c.1 the shared Node client (2026-12-04, #195)
+
+Implemented, not yet verified on CI. `client-node/` holds the Node code the desktop and the
+extension share: finding or starting `adad` (`coordinatorConfig` takes an absolute binary, `adad`
+starts in the state directory), the SSE client, and `createDispatcher`, which refuses a method off
+the shell's allowlist (`desktopMethods`, `editorMethods`) before reading its arguments and keeps
+folders, streams and the stop latch per caller. `desktop/src/bridge.ts` keeps the top-frame check,
+the native dialogs and the sender's lifecycle; `desktop/src/binary.ts` resolves the desktop's
+`adad` (decisions log, 2026-12-04, M4c.1).
+
+- `bash scripts/check.sh` on Windows (the branch's tree with `main` at `c16a529` merged in):
+  all checks passed; ui 370 tests, client-node 45 passed and 4 skipped (POSIX-only socket
+  tests), desktop 73, desktop end-to-end 13 passed. `go test -race` did not run (no cgo on this
+  PC); CI runs it.
+- One earlier run on the same tree failed once in `internal/api`
+  (`TestCheckResultsAreInvalidatedUnlessTheyBindTheBranchTip`: "open store: unable to open
+  database file (14)") while a second Go test run loaded the PC; `go test -count=5 -run` of that
+  test alone passed, and the branch changes no Go.
 
 
 ## Decisions log
@@ -2507,6 +2526,14 @@ Evidence, left for the supervisor:
   Reason: each slice can be checked on its own, the shared package lands before a second client
   uses it, and the binary a repository cannot choose, the local-only window and the owner's
   controls kept in the desktop keep the editor from widening what a local client can do.
+- **2026-12-04, M4c.1: a relative `ADANEXT_ADAD` is refused (#195).** The desktop used to spawn
+  whatever `ADANEXT_ADAD` named, a bare `adad` included, which the platform then looked up on PATH
+  or in the working directory. The shared client now takes only an absolute binary (on Windows a
+  drive path), so the desktop refuses a relative `ADANEXT_ADAD` at startup, shows the reason in an
+  error dialog and quits; unset, it still starts the `adad` beside its own executable. The stop
+  latch moved into the dispatcher keyed by the caller, as the slice says, and a drop (a reload)
+  keeps it. Reason: the binary a client starts is never one the working directory can choose
+  (the M4c entry above), and an error on screen beats a window that never opens.
 
 ## Owner actions pending
 

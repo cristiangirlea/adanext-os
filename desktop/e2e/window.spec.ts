@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { endpointPresent, findOrStart, probeCoordinator, spawnCoordinator } from "../src/adad";
-import { openEventStream } from "../src/sse";
+import { endpointPresent, findOrStart, probeCoordinator, spawnCoordinator } from "../../client-node/src/adad";
+import { openEventStream } from "../../client-node/src/sse";
 import { exec, executable, fixtureTest, type Holder } from "./fixture";
 
 // A task without an imported repository, through the navigation's "New task" form.

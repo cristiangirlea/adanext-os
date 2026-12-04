@@ -1,7 +1,7 @@
 import type http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBridge, type Bridge, type BridgeEvent } from "./bridge";
-import { json, listenFake, readBody, type FakeAdad } from "./test/fakeAdad";
+import { json, listenFake, readBody, type FakeAdad } from "../../client-node/src/test/fakeAdad";
 
 // The permission decision, the owner's confirm-first stop, and a project's membership and default
 // mode: each forwards to its /v1 route with its method, path and body, every change with a fresh

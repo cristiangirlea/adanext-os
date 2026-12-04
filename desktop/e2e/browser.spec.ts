@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
-import { call } from "../src/adad";
+import { call } from "../../client-node/src/adad";
 import { exec, executable, Fixture, fixtureTest, waitForBrowserCoordinator } from "./fixture";
 
 // The browser shell against a real adad on its TLS listener: two seeded accounts, each with a

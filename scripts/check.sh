@@ -60,6 +60,9 @@ if ! cmp -s "$generated" .claude/settings.json; then
 fi
 rm -f "$generated"
 
+step "client-node lockfile installs"
+(cd client-node && npm ci --ignore-scripts --no-audit --no-fund)
+
 step "desktop lockfile installs"
 (cd desktop && npm ci --ignore-scripts --no-audit --no-fund)
 
@@ -73,6 +76,9 @@ node ui/scripts/contrast.mjs
 
 step "ui typecheck, tests, build and the built page's boot script"
 (cd ui && npm run typecheck && npm test && npm run build && node scripts/check-dist.mjs)
+
+step "client-node typecheck and tests"
+(cd client-node && npm run typecheck && npm test)
 
 step "desktop typecheck, tests and build"
 (cd desktop && npm run typecheck && npm test && npm run build)

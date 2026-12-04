@@ -680,7 +680,7 @@ offers, and is not a security boundary, since `adad` serves its local routes to 
 user that holds the endpoint token. Taking the result as a branch arrives with M7's branch export;
 reaching a server from the editor is an editor slice after M4d; JetBrains is #92.
 
-The editor's methods, by the dispatcher's names (`desktop/src/bridge.ts`): `experience`,
+The editor's methods, by the dispatcher's names (`client-node/src/dispatcher.ts`, `editorMethods`): `experience`,
 `capabilities`, `listProjects`, `createTask`, `listTasks`, `getTask`, `ready`, `start`, `cancel`,
 `subscribe`, `unsubscribe`, `chooseFolder` (answered by the quick pick of M4c.4), `inspectFolder`,
 `importFolder`, `snapshot`, `projectUntracked`, `changes`, `files`, `checks`, `checkLog`,
@@ -691,7 +691,8 @@ reaches `adad`: stopping (`stopCounts`, `stop`, `finishQuit`), import roots, mem
 mode, the account and enrollment writes, sessions, the listener and the DNS token. The browser's
 own routes have no dispatcher method, and the editor adapter never fires `onQuitRequested`.
 
-- [ ] **M4c.1 The shared Node client.** No change to what the desktop does. The desktop's
+- [ ] **M4c.1 The shared Node client.** No change to what the desktop does, except that a relative
+  `ADANEXT_ADAD` is refused at startup (decisions log, 2026-12-04, M4c.1). The desktop's
   Electron-free Node code moves to `client-node/`, a private package both the desktop and the
   extension build from source, never published: finding or starting `adad` and the endpoint
   handshake (`desktop/src/adad.ts`), the event stream (`desktop/src/sse.ts`), and the bridge's
