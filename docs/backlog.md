@@ -668,26 +668,118 @@ assumes a desktop on the coordinator's host (decisions log, 2026-11-23, #147).
   commands and their results. The second computer and its user's provider sign-ins are the
   owner's to provide.
 
+## M4c Editor integration, VS Code first
+
+Five slices (decisions log, 2026-12-04, M4c in five slices), one at a time in this order, since
+each builds on the one before. M4's code is merged and only its Ubuntu demonstration waits (owner
+action 13), so M4c starts now. The extension is one more local client of `adad`, on the same pipe
+or socket as the desktop: it runs only on the user's own machine (`extensionKind: ["ui"]`), never
+edits the user's checkout, never stops `adad`, and is not published to a marketplace in M4c (a
+local `.vsix`). Authorization stays `adad`'s; the editor's allowlist narrows what the editor
+offers, and is not a security boundary, since `adad` serves its local routes to any process of the
+user that holds the endpoint token. Taking the result as a branch arrives with M7's branch export;
+reaching a server from the editor is an editor slice after M4d; JetBrains is #92.
+
+The editor's methods, by the dispatcher's names (`desktop/src/bridge.ts`): `experience`,
+`capabilities`, `listProjects`, `createTask`, `listTasks`, `getTask`, `ready`, `start`, `cancel`,
+`subscribe`, `unsubscribe`, `chooseFolder` (answered by the quick pick of M4c.4), `inspectFolder`,
+`importFolder`, `snapshot`, `projectUntracked`, `changes`, `files`, `checks`, `checkLog`,
+`findings`, `addFinding`, `accept`, `refine`, `decide`, and `listAccounts`, which the editor reads
+only for what the desktop reads it for: the owner account's id, so a pending decision's actor can
+allow it (`ui/src/App.tsx`). Every other method is refused on the extension's Node side before it
+reaches `adad`: stopping (`stopCounts`, `stop`, `finishQuit`), import roots, membership and default
+mode, the account and enrollment writes, sessions, the listener and the DNS token. The browser's
+own routes have no dispatcher method, and the editor adapter never fires `onQuitRequested`.
+
+- [ ] **M4c.1 The shared Node client.** No change to what the desktop does. The desktop's
+  Electron-free Node code moves to `client-node/`, a private package both the desktop and the
+  extension build from source, never published: finding or starting `adad` and the endpoint
+  handshake (`desktop/src/adad.ts`), the event stream (`desktop/src/sse.ts`), and the bridge's
+  dispatcher with its argument and answer checks (`desktop/src/bridge.ts`). The dispatcher takes a
+  caller's identity and an allowlist of methods in place of Electron's sender; the per-caller state
+  (the chosen folders' handles, the event streams, the quit latch) is keyed by that identity and
+  lives in the dispatcher. The desktop keeps the top-frame check, the native dialogs, the preload
+  and its full method list. `coordinatorConfig` takes the binary as an argument, with no fallback
+  beside the calling program, and `adad` is started with the state directory as its working
+  directory, never the caller's. `client-node/` reaches the UI's types in `ui/src/client/api.ts`
+  as `desktop/` does today. It gets its own typecheck and Vitest in `scripts/check.sh`, its
+  lockfile in CI's dependency cache, and its row in `AGENTS.md`'s layout. Acceptance: the moved
+  tests keep their assertions; the desktop's remaining tests and the window end-to-end tests pass
+  unchanged; a test checks that nothing under `client-node/` imports `electron`, that a method off
+  the caller's allowlist is refused before any call, that the editor's allowlist above lets
+  `listProjects`, `subscribe` and `unsubscribe` through, and that `adad` starts in the state
+  directory.
+- [ ] **M4c.2 The extension and `adad`.** `vscode/`: the extension, with `@types/vscode`,
+  `@vscode/vsce`, `@vscode/test-electron` and the test host's VS Code version pinned exactly under
+  the dependency-pin rule, and `engines.vscode` a `^` range no lower than `@types/vscode`. It
+  declares `extensionKind: ["ui"]`, `capabilities.virtualWorkspaces: false`, and limited support
+  for untrusted workspaces (in Restricted Mode it shows tasks but refuses import and start). A
+  build step bundles `client-node/` and the built UI into `vscode/` and `scripts/check.sh` packs a
+  `.vsix` (`vsce package`, never `publish`). On activation it connects to an `adad` already
+  running at the user's endpoint, else starts the binary named by the application-scoped setting
+  `adanext.coordinatorPath` (`"scope": "application"`, read from the user's own value with
+  `inspect(...).globalValue`, absolute paths only) or by `ADANEXT_ADAD`, else reports "not found"
+  with how to set it. It never stops `adad`, and closing VS Code leaves it running. A status bar
+  item shows connected, starting or not found. Tests: Vitest for the resolution rules (a relative
+  path, an unset path and no `ADANEXT_ADAD` are "not found", never a fallback); in VS Code's
+  extension test host, against a real `adad` and the fake engine, one worker, xvfb on Linux CI,
+  with the downloaded VS Code cached in CI (`.vscode-test`): it finds a running `adad`, starts a
+  stopped one in its state directory, leaves it running after the host exits, and ignores a
+  `coordinatorPath` written in the workspace's settings; the `.vsix` holds the UI bundle and the
+  client. The slice adds `vscode/`'s rows to `AGENTS.md` and its lockfile to CI's cache.
+- [ ] **M4c.3 The webview and the third adapter.** The shared UI in a webview panel ("Ada: Open")
+  through a third `AdaClient` adapter (`ui/src/client/adapters/webview.ts`) on a third channel,
+  `"editor"`: typed requests by `postMessage`, each with an id, answered by the extension's Node
+  side through `client-node/`'s dispatcher with the editor's allowlist above, which checks every
+  message's shape as the bridge does; events are pushed the same way. The UI treats `"editor"` as
+  signed in like the desktop (no sign-in page) and shows none of the owner or desktop-only
+  controls (accounts, listener, network access, project settings, import roots, "Quit Ada and stop
+  work"), with changes in `Root`, `App`, `Notices` and the settings; the shell's notice banner
+  reads nothing on `"editor"` (no `listener` call, at mount or on its poll). The webview has no
+  token and no network. The extension serves the built page with a `<base href>` at the bundle's
+  webview URI (`asWebviewUri`), so its relative script, style and font URLs resolve, and with the
+  built-in meta policy replaced by its own: `default-src 'none'`, scripts (the theme boot script
+  and the module) under a nonce, styles and fonts from `webview.cspSource`, `img-src` from
+  `webview.cspSource` and `data:`, no
+  `connect-src`; `localResourceRoots` is the bundled UI only, and no remote code loads. `ui/`'s
+  own page and its policy check stay as they are. Tests: the adapter and the editor channel's UI
+  with Vitest (no sign-in page, none of those controls, and no `listener` call over several poll
+  intervals); in the test host, the panel loads under
+  that policy with its fonts and theme, a call reaches `adad` and answers, events arrive, a pending
+  decision is allowed from the panel by its actor, and an unknown method, a malformed argument, `stop`, `finishQuit` and one method of each refused group
+  are refused before they reach `adad`.
+- [ ] **M4c.4 Workspace actions.** Import the open folder: `chooseFolder` is a quick pick of the
+  workspace's folders on the Node side, the only way a path enters (decisions log, 2026-10-20);
+  only `file` folders are offered, a remote or virtual folder is refused, and the webview never
+  sends a path. Start, follow and cancel a task from the command palette and the panel; a start
+  from the palette offers readonly first and never preselects yolo (decisions log, 2026-10-20).
+  The status bar shows the state of the task the user last started or opened in this window, from
+  the event stream, and opens the panel. Tests in the test host: importing a workspace folder
+  through the quick pick; a path sent by the webview, a non-`file` folder and an import in
+  Restricted Mode refused; a task started with readonly preselected, followed to its result and
+  cancelled; the status bar following its states.
+- [ ] **M4c.5 Changes in the editor's diff view.** A task's changes open in VS Code's own diff
+  view, both sides read from Ada's clone through `adad`, never from the checkout. `adad` gains the
+  read the left side needs: `GET /v1/tasks/{id}/files?path=&at=base` reads a path at the attempt's
+  imported-changes commit (the `base` of `GET /v1/tasks/{id}/changes`, not the snapshot's base) as
+  `files` reads it at the agent-changes commit, with the same membership check (404 to a
+  non-member), limits and symlink handling, and served wherever `files` is (`networkReads`). A
+  read-only
+  file system provider (its own URI scheme, `isReadonly`) serves both sides: one entry per changed
+  file, an added or deleted file against an empty side, a renamed file between its two paths, and
+  a binary file or one over the read limit named and not opened. Tests: Go tests for the new read
+  (base content, a non-member, a path missing at base); in the test host, a task's changes open as
+  diffs whose sides are the base and agent-changes bytes, including a rename and a file over the
+  limit; the provider refuses `writeFile`; the checkout is unchanged (hashed before and after).
+
 ## Later milestones
 
 Broken into slices when M2 is done, from `docs/plan.md` sections 3 to 6.
 
 - **M3 Project workspaces:** broken into slices; see "M3 Project workspaces" above.
 - **M4 First local workflow:** broken into slices; see "M4 First local workflow" above.
-- **M4c Editor integration, VS Code first:** an extension that is one more client of `adad`.
-  The desktop's Node modules (find-or-start, handshake, event-stream client) move to a package
-  both use; the extension finds `adad` from the installed desktop app or a setting, starts it if
-  needed and never stops it. Its Node side alone holds the endpoint token and checks every
-  message's shape before forwarding, as the bridge does; its webview loads the shared UI through
-  a third `AdaClient` adapter, with a content security policy, `localResourceRoots` limited to
-  the UI bundle and no remote code; authorization stays `adad`'s. Scope: import the open folder
-  (in a multi-root workspace, the one chosen), start, follow and cancel tasks, the task state in
-  the status bar, and a task's changes in the editor's own diff view, read from Ada's artifacts,
-  not the checkout. Taking the result as a branch arrives with M7's branch export. It never
-  edits the checkout itself. Tests: the adapter with Vitest, and the extension against a real
-  `adad` and the fake engine in VS Code's extension test host (xvfb on Linux CI, one worker).
-  JetBrains follows later as its own slice (#92), a Kotlin client of the same API. Reaching a
-  server from an editor is an editor slice after M4d (decisions log, 2026-11-23).
+- **M4c Editor integration, VS Code first:** broken into slices; see "M4c Editor integration,
+  VS Code first" above.
 - **M4b Web access:** broken into slices; see "M4b Web access" above.
 - **M4d Headless server (#147):** after M4b, on its listener, accounts and sessions (decisions
   log, 2026-11-23). Slices: the execution boundary first (engine, CLIs, checks and descendants;
