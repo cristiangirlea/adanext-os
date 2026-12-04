@@ -680,14 +680,16 @@ offers, and is not a security boundary, since `adad` serves its local routes to 
 user that holds the endpoint token. Taking the result as a branch arrives with M7's branch export;
 reaching a server from the editor is an editor slice after M4d; JetBrains is #92.
 
-The editor's methods, by `AdaClient`'s names (`ui/src/client/api.ts`): `experience`, `capabilities`,
-`projects`, `createTask`, `listTasks`, `getTask`, `ready`, `start`, `cancel`, `subscribeEvents`,
-`chooseFolder` (answered by the quick pick of M4c.4), `inspectFolder`, `importFolder`, `snapshot`,
-`projectUntracked`, `changes`, `files`, `checks`, `checkLog`, `findings`, `addFinding`, `accept`,
-`refine` and `decide`. Every other method is refused on the extension's Node side before it reaches
-`adad`: stopping (`stopCounts`, `stop`, `finishQuit`, `onQuitRequested`), import roots, membership
-and default mode, accounts, sessions, the listener, the DNS token, the browser's own routes and
-`snapshotProject`.
+The editor's methods, by the dispatcher's names (`desktop/src/bridge.ts`): `experience`,
+`capabilities`, `listProjects`, `createTask`, `listTasks`, `getTask`, `ready`, `start`, `cancel`,
+`subscribe`, `unsubscribe`, `chooseFolder` (answered by the quick pick of M4c.4), `inspectFolder`,
+`importFolder`, `snapshot`, `projectUntracked`, `changes`, `files`, `checks`, `checkLog`,
+`findings`, `addFinding`, `accept`, `refine`, `decide`, and `listAccounts`, which the editor reads
+only for what the desktop reads it for: the owner account's id, so a pending decision's actor can
+allow it (`ui/src/App.tsx`). Every other method is refused on the extension's Node side before it
+reaches `adad`: stopping (`stopCounts`, `stop`, `finishQuit`), import roots, membership and default
+mode, the account and enrollment writes, sessions, the listener and the DNS token. The browser's
+own routes have no dispatcher method, and the editor adapter never fires `onQuitRequested`.
 
 - [ ] **M4c.1 The shared Node client.** No change to what the desktop does. The desktop's
   Electron-free Node code moves to `client-node/`, a private package both the desktop and the
@@ -704,7 +706,9 @@ and default mode, accounts, sessions, the listener, the DNS token, the browser's
   lockfile in CI's dependency cache, and its row in `AGENTS.md`'s layout. Acceptance: the moved
   tests keep their assertions; the desktop's remaining tests and the window end-to-end tests pass
   unchanged; a test checks that nothing under `client-node/` imports `electron`, that a method off
-  the caller's allowlist is refused before any call, and that `adad` starts in the state directory.
+  the caller's allowlist is refused before any call, that the editor's allowlist above lets
+  `listProjects`, `subscribe` and `unsubscribe` through, and that `adad` starts in the state
+  directory.
 - [ ] **M4c.2 The extension and `adad`.** `vscode/`: the extension, with `@types/vscode`,
   `@vscode/vsce`, `@vscode/test-electron` and the test host's VS Code version pinned exactly under
   the dependency-pin rule, and `engines.vscode` a `^` range no lower than `@types/vscode`. It
@@ -731,14 +735,15 @@ and default mode, accounts, sessions, the listener, the DNS token, the browser's
   signed in like the desktop (no sign-in page) and shows none of the owner or desktop-only
   controls (accounts, listener, network access, project settings, import roots, "Quit Ada and stop
   work"), with changes in `Root`, `App`, `Notices` and the settings. The webview has no token and
-  no network. The extension serves the built page with the built-in meta policy replaced by its
-  own: `default-src 'none'`, scripts (the theme boot script and the module) under a nonce, styles
+  no network. The extension serves the built page with a `<base href>` at the bundle's webview URI
+  (`asWebviewUri`), so its relative script, style and font URLs resolve, and with the built-in meta
+  policy replaced by its own: `default-src 'none'`, scripts (the theme boot script and the module) under a nonce, styles
   and fonts from `webview.cspSource`, `img-src` from `webview.cspSource` and `data:`, no
   `connect-src`; `localResourceRoots` is the bundled UI only, and no remote code loads. `ui/`'s
   own page and its policy check stay as they are. Tests: the adapter and the editor channel's UI
   with Vitest (no sign-in page, none of those controls); in the test host, the panel loads under
-  that policy with its fonts and theme, a call reaches `adad` and answers, events arrive, and an
-  unknown method, a malformed argument, `stop`, `finishQuit` and one method of each refused group
+  that policy with its fonts and theme, a call reaches `adad` and answers, events arrive, a pending
+  decision is allowed from the panel by its actor, and an unknown method, a malformed argument, `stop`, `finishQuit` and one method of each refused group
   are refused before they reach `adad`.
 - [ ] **M4c.4 Workspace actions.** Import the open folder: `chooseFolder` is a quick pick of the
   workspace's folders on the Node side, the only way a path enters (decisions log, 2026-10-20);
@@ -753,8 +758,10 @@ and default mode, accounts, sessions, the listener, the DNS token, the browser's
 - [ ] **M4c.5 Changes in the editor's diff view.** A task's changes open in VS Code's own diff
   view, both sides read from Ada's clone through `adad`, never from the checkout. `adad` gains the
   read the left side needs: `GET /v1/tasks/{id}/files?path=&at=base` reads a path at the attempt's
-  base commit as `files` reads it at the agent-changes commit, with the same membership check (404
-  to a non-member), limits and symlink handling, local only like `files` today. A read-only
+  imported-changes commit (the `base` of `GET /v1/tasks/{id}/changes`, not the snapshot's base) as
+  `files` reads it at the agent-changes commit, with the same membership check (404 to a
+  non-member), limits and symlink handling, and served wherever `files` is (`networkReads`). A
+  read-only
   file system provider (its own URI scheme, `isReadonly`) serves both sides: one entry per changed
   file, an added or deleted file against an empty side, a renamed file between its two paths, and
   a binary file or one over the read limit named and not opened. Tests: Go tests for the new read

@@ -12,7 +12,7 @@ are in `docs/backlog.md`.
 | M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | #83: online-only metadata is read through the cloud filter (tests, 2026-12-04) |
 | M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's Ubuntu demonstration (#124, open; owner action 13); Windows recorded 2026-12-01. The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
-| M4c Editor integration | not started | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); #92 open | M4c.1 next; after M4 (decisions log, 2026-10-18) |
+| M4c Editor integration | not started | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); #92 open | M4c.1 next; starts before M4's Ubuntu demonstration (decisions log, 2026-12-04) |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
 | M5 VMware execution | not started | | Packer and VM storage location, see below |
 | M6 Resume intelligence | not started | The citation support check in `docs/backlog.md` (#133; #131 open) | |
@@ -2470,8 +2470,9 @@ Evidence, left for the supervisor:
   client, M4c.2 the extension and `adad`, M4c.3 the webview and the third adapter, M4c.4 workspace
   actions, and M4c.5 changes in the editor's diff view. The decision of 2026-10-18 is its
   specification. M4's code is merged and only its Ubuntu demonstration waits for owner action 13,
-  so M4c starts now. This entry orders the slices and settles five points the earlier entries and
-  the backlog's old M4c bullet left open.
+  so M4c starts now, before that demonstration; this amends the "after M4" of 2026-10-18, whose
+  reason (a real workflow, diff and review to show) already holds. This entry orders the slices
+  and settles five points the earlier entries and the backlog's old M4c bullet left open.
   - **Finding `adad`.** The old bullet had the extension find `adad` from the installed desktop
     app, but there is no installer before M9. Until then the extension connects to an `adad`
     already running at the user's endpoint, and otherwise starts the binary that the setting
@@ -2484,18 +2485,19 @@ Evidence, left for the supervisor:
     only `file` workspace folders, so a remote, WSL or virtual window does not reach an `adad`
     elsewhere; that stays an editor slice after M4d (2026-11-23). In Restricted Mode it shows tasks
     but refuses import and start.
-  - **What the editor serves.** An explicit allowlist of `AdaClient` methods (the backlog's M4c
-    section): the workspace's reads and writes, task starts and permission decisions. Stopping
-    `adad`, import roots, membership, accounts, sessions, the listener and the DNS token stay in
-    the desktop app, which owns "Quit Ada and stop work". The list narrows what the editor
+  - **What the editor serves.** An explicit allowlist of the dispatcher's methods (the backlog's
+    M4c section): the workspace's reads and writes, task starts and permission decisions, and the
+    accounts list read only for the owner's id, which a decision's Allow needs, as in the desktop.
+    Stopping `adad`, import roots, membership, the account and enrollment writes, sessions, the
+    listener and the DNS token stay in the desktop app, which owns "Quit Ada and stop work". The list narrows what the editor
     offers; authorization stays `adad`'s, since any process of the user holding the endpoint
     token can call its local routes. The UI gets a third channel, `"editor"`, signed in like the
     desktop and without the owner's controls. A path enters only through a quick pick of an open
     workspace folder on the extension's Node side, as through main's dialog in the desktop
     (2026-10-20).
   - **The diff's left side.** `adad` reads a task's files only at its agent-changes commit, and
-    its patches are capped, so M4c.5 adds a read at the attempt's base commit, local only, under
-    the same membership check and limits.
+    its patches are capped, so M4c.5 adds a read at the attempt's imported-changes commit (the
+    `base` of a task's changes), on the same route and under the same membership check and limits.
   - **Tests and packaging.** The extension is tested in VS Code's extension test host against a
     real `adad` and the fake engine, with the test host's VS Code and every tool pinned exactly,
     one worker, and xvfb on Linux CI; `engines.vscode` is a minimum, not a pin, so the `.vsix`
