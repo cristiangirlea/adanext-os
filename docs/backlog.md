@@ -668,26 +668,69 @@ assumes a desktop on the coordinator's host (decisions log, 2026-11-23, #147).
   commands and their results. The second computer and its user's provider sign-ins are the
   owner's to provide.
 
+## M4c Editor integration, VS Code first
+
+Five slices (decisions log, 2026-12-04, M4c in five slices), one at a time in this order, since
+each builds on the one before. The extension is one more local client of `adad`, on the same pipe
+or socket as the desktop; it never edits the user's checkout, never stops `adad`, and is not
+published to a marketplace in M4c (a local `.vsix`). Taking the result as a branch arrives with
+M7's branch export; reaching a server from the editor is an editor slice after M4d; JetBrains is
+#92.
+
+- [ ] **M4c.1 The shared Node client.** No change to what the desktop does. The desktop's
+  Electron-free Node modules move to `client-node/`, a private package both the desktop and the
+  extension build from source (never published): finding or starting `adad` and the endpoint
+  handshake (`desktop/src/adad.ts`), the event stream (`desktop/src/sse.ts`), and the bridge's
+  method table with its argument and answer checks (from `desktop/src/bridge.ts`). The Electron
+  parts stay in `desktop/`: the sender and frame checks, the native dialogs and the preload.
+  `client-node/` gets its own typecheck and Vitest in `scripts/check.sh`; the moved tests move
+  with their code. Acceptance: every desktop test and the window end-to-end tests pass unchanged,
+  and nothing under `client-node/` imports `electron`, which a test checks.
+- [ ] **M4c.2 The extension and `adad`.** `vscode/`: a VS Code extension with its `engines.vscode`
+  and every dependency pinned under the dependency-pin rule, built into a `.vsix` by
+  `scripts/check.sh` (`@vscode/vsce package`, never `publish`). On activation it finds `adad`
+  through `client-node/`: connected if one is running at the user's endpoint, else started from
+  the machine-scoped setting `adanext.coordinatorPath` (or `ADANEXT_ADAD`, as the desktop reads
+  it), never from a workspace or folder setting. It never stops `adad`, and closing VS Code leaves
+  it running. A status bar item shows connected, starting, or not found with how to set the path.
+  Tests: unit tests with Vitest, and the extension in VS Code's extension test host
+  (`@vscode/test-electron` with a pinned VS Code, one worker, under xvfb on Linux CI) against a
+  real `adad` and the fake engine: it finds a running `adad`, starts a stopped one, leaves it
+  running after the host exits, and refuses a `coordinatorPath` set in the workspace.
+- [ ] **M4c.3 The webview and the third adapter.** The shared UI in a webview panel ("Ada: Open")
+  through a third `AdaClient` adapter (`ui/src/client/adapters/webview.ts`): typed requests by
+  `postMessage`, each with an id, answered by the extension's Node side, which checks every
+  message's shape against `client-node/`'s method table before forwarding, as the bridge does, and
+  pushes events the same way. The webview has no token and no network: a content security policy
+  of `default-src 'none'` with the UI's scripts and styles from `webview.cspSource` under a nonce
+  and no `connect-src`, `localResourceRoots` limited to the UI bundle, no remote code. The editor
+  serves the workspace methods only: the listener, certificate, DNS token, account and other
+  owner-channel settings stay in the desktop app and are refused here. Tests: the adapter with
+  Vitest; in the test host, the panel loads under that policy, a call reaches `adad` and answers,
+  events arrive, and an unknown method, a malformed argument or an owner-channel method is refused
+  before it reaches `adad`.
+- [ ] **M4c.4 Workspace actions.** Import the open folder: in a multi-root workspace the user picks
+  one in a quick pick on the Node side, the only way a path enters (decisions log, 2026-10-20), and
+  the webview never sends a path. Start, follow and cancel a task from the command palette and the
+  panel; the status bar shows the current task's state from the event stream and opens the panel.
+  Tests in the test host: importing a workspace folder through the quick pick, a path sent by the
+  webview refused, a task started, followed to its result and cancelled, and the status bar
+  following its states.
+- [ ] **M4c.5 Changes in the editor's diff view.** A task's changes open in VS Code's own diff
+  view, read from Ada's artifacts through `adad` by a read-only content provider (its own URI
+  scheme), never from the checkout: one entry per changed file, an added or deleted file against
+  an empty side, a binary or oversized file named and not opened. Tests in the test host: a task's
+  changes open as diffs whose sides are the artifact's bytes, the checkout is unchanged (hashed
+  before and after), and a write to the provider's documents is refused.
+
 ## Later milestones
 
 Broken into slices when M2 is done, from `docs/plan.md` sections 3 to 6.
 
 - **M3 Project workspaces:** broken into slices; see "M3 Project workspaces" above.
 - **M4 First local workflow:** broken into slices; see "M4 First local workflow" above.
-- **M4c Editor integration, VS Code first:** an extension that is one more client of `adad`.
-  The desktop's Node modules (find-or-start, handshake, event-stream client) move to a package
-  both use; the extension finds `adad` from the installed desktop app or a setting, starts it if
-  needed and never stops it. Its Node side alone holds the endpoint token and checks every
-  message's shape before forwarding, as the bridge does; its webview loads the shared UI through
-  a third `AdaClient` adapter, with a content security policy, `localResourceRoots` limited to
-  the UI bundle and no remote code; authorization stays `adad`'s. Scope: import the open folder
-  (in a multi-root workspace, the one chosen), start, follow and cancel tasks, the task state in
-  the status bar, and a task's changes in the editor's own diff view, read from Ada's artifacts,
-  not the checkout. Taking the result as a branch arrives with M7's branch export. It never
-  edits the checkout itself. Tests: the adapter with Vitest, and the extension against a real
-  `adad` and the fake engine in VS Code's extension test host (xvfb on Linux CI, one worker).
-  JetBrains follows later as its own slice (#92), a Kotlin client of the same API. Reaching a
-  server from an editor is an editor slice after M4d (decisions log, 2026-11-23).
+- **M4c Editor integration, VS Code first:** broken into slices; see "M4c Editor integration,
+  VS Code first" above.
 - **M4b Web access:** broken into slices; see "M4b Web access" above.
 - **M4d Headless server (#147):** after M4b, on its listener, accounts and sessions (decisions
   log, 2026-11-23). Slices: the execution boundary first (engine, CLIs, checks and descendants;
