@@ -2469,30 +2469,42 @@ Evidence, left for the supervisor:
 - **2026-12-04, M4c in five slices (#91).** M4c is `docs/backlog.md`'s M4c.1 the shared Node
   client, M4c.2 the extension and `adad`, M4c.3 the webview and the third adapter, M4c.4 workspace
   actions, and M4c.5 changes in the editor's diff view. The decision of 2026-10-18 is its
-  specification; this entry orders the slices and settles four points it left open.
-  - **Finding `adad`.** The entry has the extension find `adad` from the installed desktop app,
-    but there is no installer before M9. Until then the extension connects to an `adad` already
-    running at the user's endpoint, and otherwise starts the binary that the setting
-    `adanext.coordinatorPath` names (or `ADANEXT_ADAD`, as the desktop reads it). The setting is
-    machine-scoped, so a workspace or folder setting cannot set it: a repository a user opens must
-    never choose which program the extension starts. Finding the installed app joins M9's
-    installers.
-  - **What moves to the shared package.** Only Electron-free code: finding or starting `adad`, the
-    handshake, the event stream, and the bridge's method table with its argument and answer
-    checks. The sender and frame checks, the native dialogs and the preload stay in the desktop.
-    The package is built from source by both, never published.
-  - **What the editor serves.** The workspace methods only. The listener, certificate, DNS token,
-    account and other owner-channel settings stay in the desktop app, which already owns "Quit
-    Ada and stop work"; the webview refuses them, which keeps its surface no wider than its job.
-    A path enters only through a quick pick of an open workspace folder on the extension's Node
-    side, as through main's dialog in the desktop (2026-10-20).
+  specification. M4's code is merged and only its Ubuntu demonstration waits for owner action 13,
+  so M4c starts now. This entry orders the slices and settles five points the earlier entries and
+  the backlog's old M4c bullet left open.
+  - **Finding `adad`.** The old bullet had the extension find `adad` from the installed desktop
+    app, but there is no installer before M9. Until then the extension connects to an `adad`
+    already running at the user's endpoint, and otherwise starts the binary that the setting
+    `adanext.coordinatorPath` names (or `ADANEXT_ADAD`, as the desktop reads it), with no fallback
+    beside any other program. The setting is application-scoped and read from the user's own
+    value, so neither a workspace nor a remote host can set it: a repository a user opens must
+    never choose which program the extension starts. `adad` starts in its state directory, never
+    in the user's checkout. Finding the installed app joins M9's installers.
+  - **Local only.** The extension runs on the user's machine (`extensionKind: ["ui"]`) and offers
+    only `file` workspace folders, so a remote, WSL or virtual window does not reach an `adad`
+    elsewhere; that stays an editor slice after M4d (2026-11-23). In Restricted Mode it shows tasks
+    but refuses import and start.
+  - **What the editor serves.** An explicit allowlist of `AdaClient` methods (the backlog's M4c
+    section): the workspace's reads and writes, task starts and permission decisions. Stopping
+    `adad`, import roots, membership, accounts, sessions, the listener and the DNS token stay in
+    the desktop app, which owns "Quit Ada and stop work". The list narrows what the editor
+    offers; authorization stays `adad`'s, since any process of the user holding the endpoint
+    token can call its local routes. The UI gets a third channel, `"editor"`, signed in like the
+    desktop and without the owner's controls. A path enters only through a quick pick of an open
+    workspace folder on the extension's Node side, as through main's dialog in the desktop
+    (2026-10-20).
+  - **The diff's left side.** `adad` reads a task's files only at its agent-changes commit, and
+    its patches are capped, so M4c.5 adds a read at the attempt's base commit, local only, under
+    the same membership check and limits.
   - **Tests and packaging.** The extension is tested in VS Code's extension test host against a
-    real `adad` and the fake engine, with VS Code's version pinned like every other dependency,
-    one worker, and xvfb on Linux CI. M4c builds a `.vsix` and installs it locally; publishing to
-    a marketplace needs a publisher account and is a release step for later, not part of M4c.
+    real `adad` and the fake engine, with the test host's VS Code and every tool pinned exactly,
+    one worker, and xvfb on Linux CI; `engines.vscode` is a minimum, not a pin, so the `.vsix`
+    installs on later versions. M4c builds a `.vsix` that carries the UI bundle and the shared
+    client, and installs it locally. Publishing to a marketplace needs a publisher account and is
+    a release step for later, not part of M4c.
   Reason: each slice can be checked on its own, the shared package lands before a second client
-  uses it, and the two settled points (the binary a repository cannot choose, and owner settings
-  kept in the desktop) keep the editor from widening what a local client can do.
+  uses it, and the binary a repository cannot choose, the local-only window and the owner's
+  controls kept in the desktop keep the editor from widening what a local client can do.
 
 ## Owner actions pending
 
