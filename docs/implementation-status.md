@@ -9,7 +9,7 @@ are in `docs/backlog.md`.
 | M0 Baseline | in progress | this repository: #1, #12, #13, #14 merged | Owner action 8 |
 | M1 Execution protocol | implemented | Harness issue #49 (closed): #50 to #53, `main` at `8dd2659` | Windows CI leg on Harness `main`, then verified |
 | M2 Durable coordinator | implemented | M2.1 to M2.4c merged, the last as #76 (`4ef4e5c`, 2026-10-16); follow-ups #82, #88, #94, #96, #101, #103, #107 and #111 (the last 2026-10-25); M2.1 verified | The open follow-up issues from the M2 reviews |
-| M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | Open: #83 (a repository in OneDrive with online-only metadata) |
+| M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | #83: online-only metadata is read through the cloud filter (tests, 2026-12-04) |
 | M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's Ubuntu demonstration (#124, open; owner action 13); Windows recorded 2026-12-01. The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
 | M4c Editor integration | not started | `docs/backlog.md` (#93); #91 and #92 open | After M4 (decisions log, 2026-10-18) |
@@ -366,7 +366,15 @@ every package in `golang:1.26` in Docker. Earlier rounds met only the executor t
 textconv, external diff, ssh command or hook the repository, its submodules or the global and
 system config define runs; every original file is hashed before and after.
 
-Not verified: a repository in OneDrive with online-only metadata (#83); macOS.
+Online-only metadata (#83, 2026-12-04): `openShared` opens with `FILE_FLAG_OPEN_REPARSE_POINT`, and
+that does not get around the Cloud Files filter. A test registers its own sync root and serves
+placeholders through it (`internal/source/cloudfiles_windows_test.go`): an online-only file reads
+its content, fetched once at Ada's read, and a repository whose `.git/config` and `.git/index`
+are online-only inspects exactly as before. A provider serving zeros fails both; treating every
+reparse point as a link fails them and the HSM2 test (a tag no filter serves reads as the file).
+No product change. Not verified: OneDrive itself (its partial and progressive hydration), Windows
+Server dedup files (no client can make one), and CI, where Windows runs only after a merge;
+macOS.
 
 ### M3.2 import and snapshots (2026-10-17, #84, PR #85)
 

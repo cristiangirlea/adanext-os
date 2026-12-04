@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && (amd64 || arm64)
 
 package source
 
@@ -14,6 +14,9 @@ func TestAnOnlineOnlyFileIsReadWithItsContent(t *testing.T) {
 	path := filepath.Join(dir, "config")
 	want := "[core]\n\tbare = false\n"
 	onlineOnly(t, path, []byte(want))
+	if n := cloudFetchCount(path); n != 0 || !isOnlineOnly(path) {
+		t.Fatalf("the file was fetched before Ada read it (%d fetches)", n)
+	}
 	got, info, err := readFile(path, maxFileSize)
 	if err != nil {
 		t.Fatalf("reading an online-only file: %v", err)
@@ -24,8 +27,8 @@ func TestAnOnlineOnlyFileIsReadWithItsContent(t *testing.T) {
 	if info.Size() != int64(len(want)) {
 		t.Fatalf("size %d, want %d", info.Size(), len(want))
 	}
-	if n := cloudFetchCount(path); n == 0 {
-		t.Fatal("the content did not come from the provider")
+	if n := cloudFetchCount(path); n != 1 {
+		t.Fatalf("the provider served the content %d times, want once", n)
 	}
 }
 
@@ -38,6 +41,7 @@ func TestARepositoryWithAnOnlineOnlyConfigAndIndexInspectsAsItIs(t *testing.T) {
 	write(t, filepath.Join(dir, "README.md"), "hello\n")
 	git(t, dir, "add", "-A")
 	git(t, dir, "commit", "-q", "-m", "first")
+	git(t, dir, "remote", "add", "origin", "https://example.com/team/repo.git")
 	write(t, filepath.Join(dir, "README.md"), "hello, edited\n")
 	in := newInspector(t)
 	want := inspect(t, in, dir)
@@ -50,8 +54,11 @@ func TestARepositoryWithAnOnlineOnlyConfigAndIndexInspectsAsItIs(t *testing.T) {
 		onlineOnly(t, path, data)
 	}
 	got := inspect(t, in, dir)
-	if !reflect.DeepEqual(got.Status, want.Status) || len(got.Status.Unstaged) != 1 {
-		t.Fatalf("status with an online-only config and index = %+v, want %+v", got.Status, want.Status)
+	if len(want.Identity.Remotes) != 1 || len(want.Status.Unstaged) != 1 {
+		t.Fatalf("the inspection before is not the fixture's: %+v", want)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("inspection with an online-only config and index:\n%+v\nwant\n%+v", got, want)
 	}
 	for _, name := range []string{"config", "index"} {
 		if cloudFetchCount(filepath.Join(dir, ".git", name)) == 0 {

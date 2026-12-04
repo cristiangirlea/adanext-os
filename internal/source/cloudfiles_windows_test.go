@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && (amd64 || arm64)
 
 package source
 
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"syscall"
 	"testing"
@@ -17,7 +18,10 @@ import (
 
 // A throwaway Cloud Files sync root: the test is its provider, so a
 // placeholder's content arrives through the cloud filter as an online-only
-// file's does, with no sync client and no network.
+// file's does, with no sync client and no network. The structs are laid out
+// by hand for 64-bit Windows. If the test process dies before its cleanups
+// run, the sync root stays registered for a temp path that no longer exists;
+// a later run registers its own path and is not affected.
 
 var (
 	cldapi              = windows.NewLazySystemDLL("cldapi.dll")
@@ -33,9 +37,9 @@ type cfSyncRegistration struct {
 	StructSize             uint32
 	ProviderName           *uint16
 	ProviderVersion        *uint16
-	SyncRootIdentity       uintptr
+	SyncRootIdentity       *byte
 	SyncRootIdentityLength uint32
-	FileIdentity           uintptr
+	FileIdentity           *byte
 	FileIdentityLength     uint32
 	ProviderID             windows.GUID
 }
@@ -99,7 +103,7 @@ type cfPlaceholderCreateInfo struct {
 	CreationTime, LastAccessTime, LastWriteTime, ChangeTime int64
 	FileAttributes                                          uint32
 	FileSize                                                int64
-	FileIdentity                                            uintptr
+	FileIdentity                                            *byte
 	FileIdentityLength                                      uint32
 	Flags                                                   uint32
 	Result                                                  int32
@@ -107,11 +111,23 @@ type cfPlaceholderCreateInfo struct {
 }
 
 var (
-	cloudMu       sync.Mutex
-	cloudContent  = map[string][]byte{} // file identity -> content
-	cloudFetches  = map[string]int{}
-	fetchCallback = sync.OnceValue(func() uintptr { return syscall.NewCallback(onFetchData) })
+	cloudMu      sync.Mutex
+	cloudContent = map[string][]byte{} // file identity -> content
+	cloudFetches = map[string]int{}
+	// The callback table outlives every connection: one callback, made once.
+	cloudCallbacks = sync.OnceValue(func() []cfCallbackRegistration {
+		return []cfCallbackRegistration{{Type: 0, Callback: syscall.NewCallback(onFetchData)}, {Type: 0xffffffff}} // FETCH_DATA, then the end
+	})
 )
+
+// cloudUnavailable are the HRESULTs of a Windows without the cloud filter
+// or a volume that cannot hold a sync root; any other failure is the test's.
+var cloudUnavailable = map[uint32]bool{
+	0x80070001: true, // ERROR_INVALID_FUNCTION
+	0x80070032: true, // ERROR_NOT_SUPPORTED
+	0x8007016A: true, // ERROR_CLOUD_FILE_PROVIDER_NOT_RUNNING
+	0x80070188: true, // ERROR_CLOUD_FILE_NOT_SUPPORTED
+}
 
 // onFetchData answers the filter's request for a placeholder's data with
 // the whole file, as a sync client hydrating it would.
@@ -127,6 +143,7 @@ func onFetchData(info *cfCallbackInfo, _ uintptr) uintptr {
 		p.Buffer = uintptr(unsafe.Pointer(&data[0]))
 	}
 	cfExecute.Call(uintptr(unsafe.Pointer(&op)), uintptr(unsafe.Pointer(&p)))
+	runtime.KeepAlive(data)
 	return 0
 }
 
@@ -143,15 +160,20 @@ func cloudRoot(t *testing.T) string {
 	version, _ := windows.UTF16PtrFromString("1")
 	identity := []byte(dir)
 	reg := cfSyncRegistration{StructSize: uint32(unsafe.Sizeof(cfSyncRegistration{})), ProviderName: name, ProviderVersion: version,
-		SyncRootIdentity: uintptr(unsafe.Pointer(&identity[0])), SyncRootIdentityLength: uint32(len(identity)),
+		SyncRootIdentity: &identity[0], SyncRootIdentityLength: uint32(len(identity)),
 		ProviderID: windows.GUID{Data1: 0x5a7c3e11, Data2: 0xad0e, Data3: 0x4f6b, Data4: [8]byte{0x9a, 0x10, 0x3c, 0x5e, 0x21, 0x83, 0x6d, 0x4b}}}
-	// Full hydration, and a full population so the filter never asks to list a directory.
-	pol := cfSyncPolicies{StructSize: uint32(unsafe.Sizeof(cfSyncPolicies{})), HydrationPrimary: 2, PopulationPrimary: 2}
-	if hr, _, _ := cfRegisterSyncRoot.Call(uintptr(unsafe.Pointer(root)), uintptr(unsafe.Pointer(&reg)), uintptr(unsafe.Pointer(&pol)), 0); hr != 0 {
-		t.Skipf("registering a sync root: HRESULT %#x", uint32(hr))
+	// Full hydration, and always-full population so the filter never asks to list a directory.
+	pol := cfSyncPolicies{StructSize: uint32(unsafe.Sizeof(cfSyncPolicies{})), HydrationPrimary: 2, PopulationPrimary: 3}
+	hr, _, _ := cfRegisterSyncRoot.Call(uintptr(unsafe.Pointer(root)), uintptr(unsafe.Pointer(&reg)), uintptr(unsafe.Pointer(&pol)), 0)
+	runtime.KeepAlive(identity)
+	if cloudUnavailable[uint32(hr)] {
+		t.Skipf("no cloud filter here: registering a sync root: HRESULT %#x", uint32(hr))
+	}
+	if hr != 0 {
+		t.Fatalf("registering a sync root: HRESULT %#x", uint32(hr))
 	}
 	t.Cleanup(func() { cfUnregisterSync.Call(uintptr(unsafe.Pointer(root))) })
-	table := []cfCallbackRegistration{{Type: 0, Callback: fetchCallback()}, {Type: 0xffffffff}} // FETCH_DATA, then the end
+	table := cloudCallbacks()
 	var key int64
 	if hr, _, _ := cfConnectSyncRoot.Call(uintptr(unsafe.Pointer(root)), uintptr(unsafe.Pointer(&table[0])), 0, 0, uintptr(unsafe.Pointer(&key))); hr != 0 {
 		t.Fatalf("connecting the sync root: HRESULT %#x", uint32(hr))
@@ -177,19 +199,23 @@ func onlineOnly(t *testing.T, path string, content []byte) {
 	idBytes := []byte(id)
 	info := cfPlaceholderCreateInfo{RelativeFileName: rel, CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
 		FileAttributes: windows.FILE_ATTRIBUTE_NORMAL, FileSize: int64(len(content)),
-		FileIdentity: uintptr(unsafe.Pointer(&idBytes[0])), FileIdentityLength: uint32(len(idBytes)), Flags: 2} // MARK_IN_SYNC
+		FileIdentity: &idBytes[0], FileIdentityLength: uint32(len(idBytes)), Flags: 2} // MARK_IN_SYNC
 	var done uint32
-	if hr, _, _ := cfCreatePlaceholder.Call(uintptr(unsafe.Pointer(base)), uintptr(unsafe.Pointer(&info)), 1, 0, uintptr(unsafe.Pointer(&done))); hr != 0 || info.Result != 0 {
+	hr, _, _ := cfCreatePlaceholder.Call(uintptr(unsafe.Pointer(base)), uintptr(unsafe.Pointer(&info)), 1, 0, uintptr(unsafe.Pointer(&done)))
+	runtime.KeepAlive(idBytes)
+	if hr != 0 || info.Result != 0 {
 		t.Fatalf("creating a placeholder for %s: HRESULT %#x, result %#x", path, uint32(hr), uint32(info.Result))
 	}
-	var attrs uint32
-	if a, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path)); err == nil {
-		attrs = a
+	if !isOnlineOnly(path) {
+		t.Fatalf("%s is not an online-only placeholder", path)
 	}
+}
+
+// isOnlineOnly is a placeholder whose content has not been fetched.
+func isOnlineOnly(path string) bool {
+	attrs, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
 	const recallOnDataAccess = 0x400000
-	if attrs&recallOnDataAccess == 0 || attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
-		t.Fatalf("%s is not an online-only placeholder: attributes %#x", path, attrs)
-	}
+	return err == nil && attrs&recallOnDataAccess != 0 && attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
 func cloudFetchCount(path string) int {
