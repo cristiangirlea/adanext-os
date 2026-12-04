@@ -33,7 +33,7 @@ DENY = [
     "gh api *-X DELETE*", "gh api *--method DELETE*", "gh api *-XDELETE*",
     "gh api *--method=PUT*", "gh api *--method=DELETE*", "gh api *-X=PUT*", "gh api *-X=DELETE*",
     "go env -w*", "go env -u*",
-    "npx electron-builder *--publish*", "npm publish *",
+    "npx electron-builder *--publish*", "npm publish *", "npx *vsce* publish*", "npm exec *vsce* publish*", "*vsce publish*",
 ]
 READ_DENY = [
     "Read(**/.env)", "Read(**/.env.*)", "Read(**/*.key)", "Read(**/*.pem)", "Read(**/*.pfx)",

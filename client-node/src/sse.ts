@@ -1,6 +1,6 @@
 import http from "node:http";
 import type { StreamMessage } from "../../ui/src/client/api";
-import { endpointConnection, EndpointAuthenticationError, errorCode, readJSON } from "./adad";
+import { endpointRequest, EndpointAuthenticationError, errorCode, readJSON } from "./adad";
 
 // Electron's main process has no EventSource, so it reads adad's event stream over the pipe or
 // socket with its own parser (decisions log, 2026-10-14, #4): it keeps the last id:, reconnects
@@ -123,7 +123,7 @@ export function openEventStream(options: StreamOptions): EventStream {
       settled = true;
       fn();
     };
-    const req = http.request({ createConnection: endpointConnection(options.socketPath), path, method: "GET", headers }, (res) => {
+    const req = endpointRequest(options.socketPath, 5000, { path, method: "GET", headers }, (res) => {
       if (res.statusCode !== 200) {
         // The refusal's code is wanted; a body that cannot be read leaves the status's own.
         void readJSON(res, 64 * 1024).then((body) => body, () => undefined).then((body) => {

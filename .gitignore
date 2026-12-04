@@ -5,6 +5,12 @@
 /.engine/
 /coverage/
 client-node/node_modules/
+vscode/node_modules/
+vscode/dist/
+vscode/dist-test/
+vscode/.vscode-test/
+vscode/*.vsix
+vscode/LICENSE
 desktop/node_modules/
 desktop/dist/
 desktop/out/

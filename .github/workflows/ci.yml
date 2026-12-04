@@ -96,9 +96,17 @@ jobs:
             client-node/package-lock.json
             desktop/package-lock.json
             ui/package-lock.json
+            vscode/package-lock.json
       - name: Electron virtual display
         if: needs.changes.outputs.code == 'true' && matrix.os == 'ubuntu-latest'
         run: sudo apt-get update && sudo apt-get install -y xvfb
+      # The extension's host tests download the pinned VS Code; keep it between runs.
+      - name: VS Code for the extension's host tests
+        if: needs.changes.outputs.code == 'true'
+        uses: actions/cache@v4
+        with:
+          path: vscode/.vscode-test
+          key: vscode-test-${{ runner.os }}-1.146.0
       # The browser end-to-end test drives Playwright's Chromium; the lockfile install first, so
       # npx runs the pinned Playwright rather than fetching one.
       - name: Playwright Chromium

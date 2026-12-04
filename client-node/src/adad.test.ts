@@ -1,5 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { BadResponse, call, Refusal } from "./adad";
+import http from "node:http";
+import net from "node:net";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BadResponse, call, callText, EndpointAuthenticationError, Refusal } from "./adad";
+import { openEventStream } from "./sse";
 import { json, listenFake, type FakeAdad } from "./test/fakeAdad";
 
 const fakes: FakeAdad[] = [];
@@ -14,6 +17,51 @@ async function adad(handler: Parameters<typeof listenFake>[0]): Promise<FakeAdad
 }
 
 const task = { id: "t1", project: "p", created_by: "local", objective: "o", criteria: "", state: "draft", revision: 0, created: "", updated: "" };
+
+describe("adad client inside a host that patches http", () => {
+  // An editor's extension host may route every request through its own agent, dropping the
+  // request's createConnection. Nothing may then leave over any connection but the endpoint's.
+  it("sends nothing over a connection that skipped the endpoint handshake", async () => {
+    const fake = await adad((_req, res) => json(res, 200, []));
+    const received: Buffer[] = [];
+    const other = net.createServer((socket) => socket.on("data", (chunk) => received.push(chunk)));
+    await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+    const port = (other.address() as net.AddressInfo).port;
+    const original = http.request;
+    const spy = vi.spyOn(http, "request").mockImplementation(((options: http.RequestOptions, callback?: (res: http.IncomingMessage) => void) => {
+      const { createConnection: _c, agent: _a, ...rest } = options;
+      return original({ ...rest, host: "127.0.0.1", port }, callback);
+    }) as typeof http.request);
+    try {
+      await expect(call(fake.socketPath, { method: "POST", path: "/v1/tasks", body: { objective: "secret" } })).rejects.toBeInstanceOf(EndpointAuthenticationError);
+      await expect(callText(fake.socketPath, "/v1/checks/c1/log", 1024)).rejects.toBeInstanceOf(EndpointAuthenticationError);
+      const messages: unknown[] = [];
+      const stream = openEventStream({ socketPath: fake.socketPath, attemptId: "at1", onMessage: (m) => messages.push(m) });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      stream.close();
+      expect(messages).toEqual([{ type: "status", status: "unreachable", code: "endpoint_authentication_failed" }]);
+      expect(Buffer.concat(received).toString()).toBe("");
+      expect(fake.requests).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+      await new Promise((resolve) => other.close(resolve));
+    }
+  });
+
+  it("still reaches adad when the host's agent keeps the request's own agent for a direct connection", async () => {
+    const fake = await adad((_req, res) => json(res, 200, []));
+    const original = http.request;
+    const spy = vi.spyOn(http, "request").mockImplementation(((options: http.RequestOptions, callback?: (res: http.IncomingMessage) => void) => {
+      const { createConnection: _c, ...rest } = options;
+      return original(rest, callback);
+    }) as typeof http.request);
+    try {
+      expect(await call(fake.socketPath, { method: "GET", path: "/v1/tasks" })).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
 
 describe("adad client", () => {
   it("rejects a listing larger than the limit as bad_response, counted in wire bytes", async () => {
