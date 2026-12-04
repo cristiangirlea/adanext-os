@@ -123,11 +123,14 @@ var (
 // cloudUnavailable are the HRESULTs of a Windows without the cloud filter
 // or a volume that cannot hold a sync root; any other failure is the test's.
 var cloudUnavailable = map[uint32]bool{
-	0x80070001: true, // ERROR_INVALID_FUNCTION
-	0x80070032: true, // ERROR_NOT_SUPPORTED
-	0x8007016A: true, // ERROR_CLOUD_FILE_PROVIDER_NOT_RUNNING
-	0x80070188: true, // ERROR_CLOUD_FILE_NOT_SUPPORTED
+	win32HRESULT(windows.ERROR_INVALID_FUNCTION):                true,
+	win32HRESULT(windows.ERROR_NOT_SUPPORTED):                   true,
+	win32HRESULT(windows.ERROR_CLOUD_FILE_PROVIDER_NOT_RUNNING): true,
+	win32HRESULT(windows.ERROR_CLOUD_FILE_NOT_SUPPORTED):        true,
 }
+
+// win32HRESULT is HRESULT_FROM_WIN32.
+func win32HRESULT(e syscall.Errno) uint32 { return 0x80070000 | uint32(e)&0xFFFF }
 
 // onFetchData answers the filter's request for a placeholder's data with
 // the whole file, as a sync client hydrating it would.
