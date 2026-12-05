@@ -21,9 +21,9 @@ export function hasBridge(): boolean {
   return typeof window !== "undefined" && window.ada !== undefined;
 }
 
-// The network channel's own routes: the desktop is the owner's channel and never signs in.
+// The network channel's own routes: the desktop and the editor are local and never sign in.
 function networkOnly(): Promise<never> {
-  return Promise.reject(new AdaError("network_only", 0, "signing in and the account page are for the browser; the desktop is the owner's own channel"));
+  return Promise.reject(new AdaError("network_only", 0, "signing in and the account page are for the browser; this shell is a local channel"));
 }
 
 function unwrap<T>(result: BridgeResult<T>): T {
@@ -32,6 +32,12 @@ function unwrap<T>(result: BridgeResult<T>): T {
 }
 
 export function createBridgeClient(): AdaClient {
+  return createShellClient(bridge, "desktop");
+}
+
+// A local shell's client over its BridgeApi: the desktop's preload bridge, or the editor's
+// webview (./webview). Each shell's allowlist decides which of these calls reach adad.
+export function createShellClient(bridge: () => BridgeApi, channel: "desktop" | "editor"): AdaClient {
   return {
     createTask: async (input) => unwrap(await bridge().createTask(input)),
     listTasks: async () => unwrap(await bridge().listTasks()),
@@ -60,8 +66,8 @@ export function createBridgeClient(): AdaClient {
     inspectFolder: async (handle) => unwrap(await bridge().inspectFolder(handle)),
     importFolder: async (handle, name) => unwrap(await bridge().importFolder(handle, name)),
     snapshot: async (handle, selection) => unwrap(await bridge().snapshot(handle, selection)),
-    // The desktop's snapshot is of the folder chosen in its own dialog, through snapshot.
-    snapshotProject: () => Promise.reject(new AdaError("network_only", 0, "the desktop takes a snapshot of the folder chosen in its import dialog")),
+    // A local shell's snapshot is of the folder chosen in its own dialog, through snapshot.
+    snapshotProject: () => Promise.reject(new AdaError("network_only", 0, "this shell takes a snapshot of the folder chosen in its import dialog")),
     changes: async (taskId) => unwrap(await bridge().changes(taskId)),
     files: async (taskId, path) => unwrap(await bridge().files(taskId, path)),
     checks: async (taskId) => unwrap(await bridge().checks(taskId)),
@@ -88,7 +94,7 @@ export function createBridgeClient(): AdaClient {
     installListenerCertificate: async () => unwrap(await bridge().installListenerCertificate()),
     installDnsToken: async (zoneId) => unwrap(await bridge().installDnsToken(zoneId)),
     removeDnsToken: async () => unwrap(await bridge().removeDnsToken()),
-    channel: "desktop",
+    channel,
     projects: async () => unwrap(await bridge().listProjects()),
     account: networkOnly,
     pollAccount: networkOnly,
@@ -97,7 +103,7 @@ export function createBridgeClient(): AdaClient {
     ownCredentials: networkOnly,
     removeOwnCredential: networkOnly,
     logout: networkOnly,
-    // The desktop's channel has no session to lose.
+    // A local channel has no session to lose.
     onSessionEnded: () => () => {},
     passkeyLogin: networkOnly,
     passwordLogin: networkOnly,

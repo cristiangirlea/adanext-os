@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import * as vscode from "vscode";
 import type { AdaExtension } from "../../src/extension";
+import { panelScenario } from "./panel";
 
 // Runs inside VS Code's extension test host, once per scenario the runner starts: it waits for the
 // extension's first connection attempt and checks the status the runner expects.
@@ -22,4 +23,5 @@ export async function run(): Promise<void> {
   if (expected === "connected" && process.env.ADA_STARTED === "1" && !existsSync(path.join(process.env.ADANEXT_STATE_DIR!))) {
     throw new Error("adad's state directory was not made");
   }
+  if (process.env.ADA_PANEL === "1") await panelScenario(api);
 }

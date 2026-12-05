@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // Decisions log, 2026-10-14, #5: the React app talks to adad only through AdaClient, and only
-// the adapters know how. Nothing else may reach the preload bridge, the network or the browser's
+// the adapters know how. Nothing else may reach the preload bridge, the editor's webview host, the network or the browser's
 // passkeys. Every source outside client/adapters/ is read as text and grepped; tests and their
 // fakes (test/) are left out.
 const files = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./client/adapters/**", "!./**/*.test.{ts,tsx}", "!./test/**"], {
@@ -17,6 +17,7 @@ const banned = [
   { name: "XMLHttpRequest", pattern: /\bXMLHttpRequest\b/ },
   { name: "navigator.credentials", pattern: /\bnavigator\s*\.\s*credentials\b|\bPublicKeyCredential\b/ },
   { name: "the ada global by name", pattern: /["'`]ada["'`]\s*in\b/ },
+  { name: "the editor's webview API", pattern: /\bacquireVsCodeApi\b|\bpostMessage\b/ },
 ];
 
 describe("browser boundary", () => {

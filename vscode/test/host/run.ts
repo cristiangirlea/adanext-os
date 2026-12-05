@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
+import { promisify } from "node:util";
 import path from "node:path";
 import { downloadAndUnzipVSCode, runTests } from "@vscode/test-electron";
 import { call, coordinatorLocation, currentSID, endpoint, endpointPresent, probeCoordinator, waitForExit } from "../../../client-node/src/adad";
@@ -27,7 +29,7 @@ async function main(): Promise<void> {
   await writeFile(path.join(workspace, ".vscode", "settings.json"), JSON.stringify({ "adanext.coordinatorPath": exe("adad") }));
   const vscodeExecutablePath = await downloadAndUnzipVSCode({ version, cachePath: path.join(root, ".vscode-test") });
 
-  const host = async (scenario: string, user: Record<string, string>, expect: string, started = false) => {
+  const host = async (scenario: string, user: Record<string, string>, expect: string, started = false, panel = false) => {
     const data = path.join(work, `user-${scenario}`);
     await mkdir(path.join(data, "User"), { recursive: true });
     await writeFile(path.join(data, "User", "settings.json"), JSON.stringify(user));
@@ -37,7 +39,7 @@ async function main(): Promise<void> {
       extensionDevelopmentPath: root,
       extensionTestsPath: path.join(root, "dist-test", "suite.cjs"),
       launchArgs: [workspace, "--user-data-dir", data, "--extensions-dir", path.join(work, "extensions"), "--disable-extensions", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-gpu"],
-      extensionTestsEnv: { ...env, ADA_EXPECT: expect, ADA_STARTED: started ? "1" : "0" },
+      extensionTestsEnv: { ...env, ADA_EXPECT: expect, ADA_STARTED: started ? "1" : "0", ADA_PANEL: panel ? "1" : "0" },
     });
   };
 
@@ -52,6 +54,11 @@ async function main(): Promise<void> {
     // No setting at all: the running adad is found, and nothing else is needed.
     await host("running", {}, "connected");
     if (!(await probeCoordinator(socket, 2000))) throw new Error("adad stopped when the second host exited");
+    // "Ada: Open" against the running adad; its refused stop leaves adad running.
+    // The owner's test project, which the panel's task goes in; seeded beside the running adad.
+    await promisify(execFile)(exe("testseed"), ["seed", state]);
+    await host("panel", {}, "connected", false, true);
+    if (!(await probeCoordinator(socket, 2000))) throw new Error("adad stopped while the panel was open");
     console.log("vscode host: all scenarios passed");
   } finally {
     // The temporary folder goes even when stopping adad fails; a failed stop still fails the run.

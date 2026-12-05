@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { expect, it } from "vitest";
 import { App } from "../../App";
 import { createBridgeClient } from "./bridge";
-import { createApi } from "../../../../desktop/src/preloadApi";
+import { createApi } from "./bridgeApi";
 import { createBridge } from "../../../../desktop/src/bridge";
 import { json, listenFake, readBody } from "../../../../client-node/src/test/fakeAdad";
 import { makeTask } from "../../test/fakeClient";

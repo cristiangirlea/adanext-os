@@ -9,7 +9,7 @@ export type ProjectsRead = { state: "loading" } | { state: "ok" } | { state: "er
 // listed them, then the finished ones. The projects come from adad's list, those with no task yet
 // included; a project known only from a task shows its id. The browser has no accounts,
 // network access or project settings controls, and opens the signed-in account instead; it
-// offers new tasks only to the owner account.
+// offers new tasks only to the owner account. The editor has none of the owner's controls.
 
 const finished = new Set(["accepted", "canceled", "failed"]);
 
@@ -21,6 +21,7 @@ export function Nav({
   projectsRead = { state: "ok" },
   tasksError = null,
   browser = false,
+  editor = false,
   canCreate = !browser,
   selectedId,
   onSelect,
@@ -40,6 +41,8 @@ export function Nav({
   // The task read's refusal; null while it is pending or once it succeeded.
   tasksError?: Shown | null;
   browser?: boolean;
+  // The editor: no import roots, accounts or network access.
+  editor?: boolean;
   // Whether this viewer may create tasks: the desktop, and the owner account in the browser.
   canCreate?: boolean;
   selectedId: string | null;
@@ -77,16 +80,20 @@ export function Nav({
           </>
         ) : (
           <>
-            <button type="button" className="quiet" onClick={onRoots}>Import roots</button>
+            {!editor && <button type="button" className="quiet" onClick={onRoots}>Import roots</button>}
             <button type="button" className="quiet" onClick={() => onNewTask()}>
               New task
             </button>
-            <button type="button" className="quiet" onClick={onAccounts}>
-              Accounts
-            </button>
-            <button type="button" className="quiet" onClick={onListener}>
-              Network access
-            </button>
+            {!editor && (
+              <>
+                <button type="button" className="quiet" onClick={onAccounts}>
+                  Accounts
+                </button>
+                <button type="button" className="quiet" onClick={onListener}>
+                  Network access
+                </button>
+              </>
+            )}
           </>
         )}
       </div>

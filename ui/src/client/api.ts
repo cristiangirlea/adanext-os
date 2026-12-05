@@ -499,7 +499,9 @@ export interface ListenerSetting {
 }
 
 // The shell the app runs in: the desktop's preload bridge, or a browser on the network listener.
-export type Channel = "desktop" | "network";
+// The editor (M4c) is a local client like the desktop, without the owner's or the desktop's own
+// controls.
+export type Channel = "desktop" | "network" | "editor";
 
 // GET /v1/projects: every project the user is a member of, those with no task yet included.
 export interface ProjectSummary {
