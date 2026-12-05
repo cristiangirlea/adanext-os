@@ -32,13 +32,20 @@ describe("choosing a workspace folder to import", () => {
   });
 
   it("refuses a workspace with no local folder, or none at all, without a pick", async () => {
-    for (const folders of [[folder("remote", "vscode-remote", "/r"), folder("virtual", "vscode-vfs", "/v"), folder("share", "file", "\\server\share", "server")], [], undefined]) {
+    for (const folders of [[folder("remote", "vscode-remote", "/r"), folder("virtual", "vscode-vfs", "/v"), folder("share", "file", "\\\\server\\share", "server")], [], undefined]) {
       const p = picker(() => 0);
       const warned: string[] = [];
       expect(await chooseWorkspaceFolder(folders, p.pick, (m) => warned.push(m))).toBeNull();
       expect(p.offered).toEqual([]);
       expect(warned).toHaveLength(1);
+      if (folders?.length) expect(warned[0]).toMatch(/network shares/);
     }
+  });
+
+  it("leaves a network share among local folders out of the pick", async () => {
+    const p = picker(() => 0);
+    await chooseWorkspaceFolder([folder("share", "file", "\\\\server\\share", "server"), folder("app", "file", "/w/app")], p.pick, () => {});
+    expect(p.offered[0]!.labels).toEqual(["app"]);
   });
 
   it("answers null when the user dismisses the pick", async () => {

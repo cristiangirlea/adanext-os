@@ -167,6 +167,16 @@ describe("a panel's session", () => {
     expect(changed).toBe(3);
   });
 
+  it("follows nothing and reads nothing again after a write adad refused", async () => {
+    const started: string[] = [];
+    let changed = 0;
+    const refusing = { handle: async (): Promise<BridgeResult<unknown>> => ({ ok: false, error: { code: "stale_revision", status: 409, message: "changed" } }), drop() {}, close() {} };
+    const session = createPanelSession({ dispatcher: refusing, caller, trusted: () => true, post: () => {}, started: (id) => started.push(id), changed: () => changed++ });
+    for (const [id, method] of [[1, "refine"], [2, "cancel"], [3, "accept"], [4, "decide"]] as const) await session.receive({ type: "call", id, method, args: ["t1", 1, {}] });
+    expect(started).toEqual([]);
+    expect(changed).toBe(0);
+  });
+
   it("posts the answer of an open panel", async () => {
     const d = sessionDispatcher();
     const posted: unknown[] = [];

@@ -53,7 +53,7 @@ describe("the editor's channel", () => {
     await flush();
     fireEvent.click(screen.getByText("fix the build", { selector: "td" }));
     await flush();
-    // Opened again after the shell followed something else: the shell hears of it again.
+    // Opened again while already open: the shell hears of it again, as it may follow another task by then.
     fireEvent.click(screen.getByText("fix the build", { selector: "td" }));
     await flush();
     expect(client.calls.filter((c) => c.startsWith("opened:"))).toEqual(["opened:t2", "opened:t1", "opened:t1"]);

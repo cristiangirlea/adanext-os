@@ -30,7 +30,7 @@ export async function chooseWorkspaceFolder(folders: readonly WorkspaceFolderLik
   // A file URI with an authority is a network share, which adad refuses as a local path.
   const local = folders.filter((f) => f.uri.scheme === "file" && f.uri.authority === "");
   if (local.length === 0) {
-    warn("Ada imports only folders on this computer: this workspace's folders are remote or virtual.");
+    warn("Ada imports only folders on this computer's own disks: this workspace's folders are remote, virtual or network shares.");
     return null;
   }
   const chosen = await pick(local.map((f) => ({ label: f.name, description: f.uri.fsPath, value: f.uri.fsPath })), { title: "Import a repository", placeholder: "The workspace folder Ada imports", active: 0 });
