@@ -710,7 +710,7 @@ own routes have no dispatcher method, and the editor adapter never fires `onQuit
   the caller's allowlist is refused before any call, that the editor's allowlist above lets
   `listProjects`, `subscribe` and `unsubscribe` through, and that `adad` starts in the state
   directory.
-- [ ] **M4c.2 The extension and `adad`.** `vscode/`: the extension, with `@types/vscode`,
+- [x] **M4c.2 The extension and `adad`** (#199: #200, 2026-12-04). `vscode/`: the extension, with `@types/vscode`,
   `@vscode/vsce`, `@vscode/test-electron` and the test host's VS Code version pinned exactly under
   the dependency-pin rule, and `engines.vscode` a `^` range no lower than `@types/vscode`. It
   declares `extensionKind: ["ui"]`, `capabilities.virtualWorkspaces: false`, and limited support
@@ -728,7 +728,7 @@ own routes have no dispatcher method, and the editor adapter never fires `onQuit
   stopped one in its state directory, leaves it running after the host exits, and ignores a
   `coordinatorPath` written in the workspace's settings; the `.vsix` holds the UI bundle and the
   client. The slice adds `vscode/`'s rows to `AGENTS.md` and its lockfile to CI's cache.
-- [ ] **M4c.3 The webview and the third adapter.** The shared UI in a webview panel ("Ada: Open")
+- [x] **M4c.3 The webview and the third adapter** (#201: #202, 2026-12-05). The shared UI in a webview panel ("Ada: Open")
   through a third `AdaClient` adapter (`ui/src/client/adapters/webview.ts`) on a third channel,
   `"editor"`: typed requests by `postMessage`, each with an id, answered by the extension's Node
   side through `client-node/`'s dispatcher with the editor's allowlist above, which checks every
@@ -749,7 +749,7 @@ own routes have no dispatcher method, and the editor adapter never fires `onQuit
   that policy with its fonts and theme, a call reaches `adad` and answers, events arrive, a pending
   decision is allowed from the panel by its actor, and an unknown method, a malformed argument, `stop`, `finishQuit` and one method of each refused group
   are refused before they reach `adad`.
-- [ ] **M4c.4 Workspace actions.** Import the open folder: `chooseFolder` is a quick pick of the
+- [x] **M4c.4 Workspace actions** (#204: #205, 2026-12-05). Import the open folder: `chooseFolder` is a quick pick of the
   workspace's folders on the Node side, the only way a path enters (decisions log, 2026-10-20);
   only `file` folders are offered, a remote or virtual folder is refused, and the webview never
   sends a path. Start, follow and cancel a task from the command palette and the panel; a start
