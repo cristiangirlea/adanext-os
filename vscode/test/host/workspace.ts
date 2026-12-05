@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import type { ChosenFolder, Project, Task } from "../../../ui/src/client/api";
 import type { AdaExtension } from "../../src/extension";
+import { taskStatus } from "../../src/follow";
 import type { PanelCalls } from "./panel";
 
 // The workspace actions in the test host, against the real adad: the panel imports the open
@@ -14,7 +15,7 @@ function fail(message: string): never {
   throw new Error(`workspace: ${message}`);
 }
 
-export async function workspaceScenario(api: AdaExtension, { call, value }: PanelCalls): Promise<void> {
+export async function workspaceScenario(api: AdaExtension, { call, value, started: panelTask, reload, open }: PanelCalls): Promise<void> {
   const ws = api.workspace ?? fail("the extension offers no test view of its quick picks");
   const status = () => ws.taskStatusText();
   const until = async (what: string, check: () => boolean | Promise<boolean>, ms = 30_000) => {
@@ -24,8 +25,11 @@ export async function workspaceScenario(api: AdaExtension, { call, value }: Pane
     }
   };
 
+  // The status bar shows this task as adad reads it now.
+  const shows = (taskId: string) => async () => status() === taskStatus(await value<Task>("getTask", [taskId])).text;
+
   // The panel's start before this scenario is the task the status bar follows.
-  if (!status().startsWith("$(tasklist) Ada: ")) fail(`the status bar does not follow the panel's start: "${status()}"`);
+  await until("the status bar does not follow the panel's start", shows(panelTask));
 
   // The panel's task runs until it is cancelled; the palette's tasks would queue behind it.
   for (const running of (await value<Task[]>("listTasks", [])).filter((t) => ["preparing", "running", "verifying"].includes(t.state))) await value("cancel", [running.id, running.revision]);
@@ -78,6 +82,7 @@ export async function workspaceScenario(api: AdaExtension, { call, value }: Pane
   const holding = await ready("hold until cancelled");
   await paletteStart(holding);
   await until("the held task never ran", async () => (await value<Task>("getTask", [holding.id])).state === "running");
+  await until("the status bar never showed the held task running", () => status() === "$(tasklist) Ada: running");
   const cancelled = vscode.commands.executeCommand("adanext.cancelTask");
   const cancelPick = await ws.nextPick();
   if (!cancelPick.labels.includes(holding.objective)) fail(`the cancel offered ${JSON.stringify(cancelPick.labels)}`);
@@ -86,4 +91,10 @@ export async function workspaceScenario(api: AdaExtension, { call, value }: Pane
   await cancelled;
   await until("the cancelled task never ended", async () => (await value<Task>("getTask", [holding.id])).state === "canceled");
   await until("the status bar never showed the cancel", () => status() === "$(tasklist) Ada: canceled");
+
+  // A task the user opens in the page is the one the status bar follows; reloaded, the page
+  // lists the tasks the calls above created.
+  await reload();
+  await open(finishing.objective);
+  await until("the status bar never followed the task opened in the page", shows(finishing.id));
 }

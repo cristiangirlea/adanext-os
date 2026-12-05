@@ -16,6 +16,12 @@ function fail(message: string): never {
 export interface PanelCalls {
   call(method: string, args: unknown[]): Promise<BridgeResult<unknown>>;
   value<T>(method: string, args: unknown[]): Promise<T>;
+  // The task the panel started.
+  started: string;
+  // Reloads the page and waits for it to render again.
+  reload(): Promise<void>;
+  // Clicks the task with this objective in the page's list.
+  open(objective: string): Promise<void>;
 }
 
 export async function panelScenario(api: AdaExtension): Promise<PanelCalls> {
@@ -40,13 +46,17 @@ export async function panelScenario(api: AdaExtension): Promise<PanelCalls> {
   await view.ask(undefined, (r) => r.kind === "loaded");
   let ref = 0;
   // The app renders once its first reads answer; its fonts and theme are then in use.
-  let state: Record<string, unknown> = {};
-  for (let i = 0; i < 40 && state.rendered !== true; i++) {
-    const asked = ++ref;
-    state = await view.ask({ type: "probe-state", ref: asked }, (r) => r.kind === "state" && r.ref === asked);
-    if (state.rendered !== true) await delay(500);
-  }
-  if (state.rendered !== true) fail(`the app never rendered: ${JSON.stringify(state)}`);
+  const rendered = async (): Promise<Record<string, unknown>> => {
+    let state: Record<string, unknown> = {};
+    for (let i = 0; i < 40 && state.rendered !== true; i++) {
+      const asked = ++ref;
+      state = await view.ask({ type: "probe-state", ref: asked }, (r) => r.kind === "state" && r.ref === asked);
+      if (state.rendered !== true) await delay(500);
+    }
+    if (state.rendered !== true) fail(`the app never rendered: ${JSON.stringify(state)}`);
+    return state;
+  };
+  const state = await rendered();
   if (state.theme !== "light") fail(`the theme script did not run: ${JSON.stringify(state)}`);
   const fonts = state.fonts as number[];
   if (!(fonts[0]! > 0 && fonts[1]! > 0)) fail(`the bundled fonts did not load: ${JSON.stringify(state)}`);
@@ -106,5 +116,15 @@ export async function panelScenario(api: AdaExtension): Promise<PanelCalls> {
     if (result.ok || result.error.code !== code) fail(`${method} answered ${JSON.stringify(result)}, not ${code}`);
   }
   await value("listTasks", []);
-  return { call, value };
+  const reload = async () => {
+    const loads = view.replies.filter((r) => r.kind === "loaded").length;
+    await view.ask({ type: "probe-reload" }, () => view.replies.filter((r) => r.kind === "loaded").length > loads);
+    await rendered();
+  };
+  const open = async (objective: string) => {
+    const asked = ++ref;
+    const reply = await view.ask({ type: "probe-open", ref: asked, text: objective }, (r) => r.kind === "opened" && r.ref === asked);
+    if (reply.found !== 1) fail(`the page lists ${String(reply.found)} tasks named "${objective}"`);
+  };
+  return { call, value, started: started.id, reload, open };
 }

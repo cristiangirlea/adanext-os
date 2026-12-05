@@ -154,6 +154,19 @@ describe("a panel's session", () => {
     expect(started).toEqual(["t2"]);
   });
 
+  it("follows a task the page refined or cancelled, and reads the followed task again after its other writes", async () => {
+    const started: string[] = [];
+    let changed = 0;
+    const accepting = { handle: async (): Promise<BridgeResult<unknown>> => ({ ok: true, value: {} }), drop() {}, close() {} };
+    const session = createPanelSession({ dispatcher: accepting, caller, trusted: () => true, post: () => {}, started: (id) => started.push(id), changed: () => changed++ });
+    await session.receive({ type: "call", id: 1, method: "refine", args: ["t4", 1, {}] });
+    await session.receive({ type: "call", id: 2, method: "cancel", args: ["t5", 1] });
+    expect(started).toEqual(["t4", "t5"]);
+    for (const [id, method] of [[3, "accept"], [4, "decide"], [5, "ready"]] as const) await session.receive({ type: "call", id, method, args: ["x"] });
+    await session.receive({ type: "call", id: 6, method: "listTasks", args: [] });
+    expect(changed).toBe(3);
+  });
+
   it("posts the answer of an open panel", async () => {
     const d = sessionDispatcher();
     const posted: unknown[] = [];

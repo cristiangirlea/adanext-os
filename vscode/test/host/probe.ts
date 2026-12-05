@@ -2,6 +2,7 @@
 // extension's test view). It takes the webview's API first and hands the same one to the page,
 // reports policy violations, the theme, the fonts and whether the app rendered, and relays calls
 // the host asks for through the page's own channel, so they cross the webview as the page's do.
+// It also reloads the page and clicks a task in its list, as the user would.
 export const probeSource = String.raw`(function () {
   var host = acquireVsCodeApi();
   globalThis.acquireVsCodeApi = function () { return host; };
@@ -24,6 +25,12 @@ export const probeSource = String.raw`(function () {
       host.postMessage({ type: "probe", kind: "result", ref: ref, result: d.result });
     } else if (d.type === "event" && typeof d.subId === "string" && d.subId.indexOf("probe-") === 0) {
       host.postMessage({ type: "probe", kind: "event", subId: d.subId, message: d.message });
+    } else if (d.type === "probe-reload") {
+      location.reload();
+    } else if (d.type === "probe-open") {
+      var cells = Array.prototype.filter.call(document.querySelectorAll("td"), function (cell) { return cell.textContent === d.text; });
+      if (cells.length === 1) cells[0].click();
+      host.postMessage({ type: "probe", kind: "opened", ref: d.ref, found: cells.length });
     } else if (d.type === "probe-state") {
       Promise.all([document.fonts.load('16px "Source Sans 3"'), document.fonts.load('16px "JetBrains Mono"')]).then(function (faces) {
         host.postMessage({ type: "probe", kind: "state", ref: d.ref, theme: document.documentElement.getAttribute("data-theme"), rendered: document.querySelector(".ada") !== null, fonts: [faces[0].length, faces[1].length], violations: violations.slice() });

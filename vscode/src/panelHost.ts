@@ -62,7 +62,7 @@ export function createPanels(context: vscode.ExtensionContext, socket: () => Pro
       alive: () => !disposed,
     };
     const follow = (taskId: string) => void workspace.follower.follow(taskId);
-    const session = createPanelSession({ dispatcher, caller, trusted: () => vscode.workspace.isTrusted, post: (message) => void panel.webview.postMessage(message), opened: follow, started: follow });
+    const session = createPanelSession({ dispatcher, caller, trusted: () => vscode.workspace.isTrusted, post: (message) => void panel.webview.postMessage(message), opened: follow, started: follow, changed: () => void workspace.follower.refresh() });
     // The panel's own listeners go with it, not with the extension.
     const own: vscode.Disposable[] = [];
     const replies: Record<string, unknown>[] = [];

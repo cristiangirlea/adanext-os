@@ -6,7 +6,7 @@ import { cancelTask, chooseWorkspaceFolder, followTask, modeChoices, startTask, 
 // the workspace's own local folders, picked in VS Code; a start from the command palette offers
 // readonly first and never preselects yolo; cancel offers only what can be cancelled.
 
-const folder = (name: string, scheme: string, fsPath: string) => ({ name, uri: { scheme, fsPath } });
+const folder = (name: string, scheme: string, fsPath: string, authority = "") => ({ name, uri: { scheme, authority, fsPath } });
 
 type Offered = { title: string; labels: string[]; active: number | undefined };
 function picker(choose: (items: PickItem<unknown>[]) => number | undefined) {
@@ -32,7 +32,7 @@ describe("choosing a workspace folder to import", () => {
   });
 
   it("refuses a workspace with no local folder, or none at all, without a pick", async () => {
-    for (const folders of [[folder("remote", "vscode-remote", "/r"), folder("virtual", "vscode-vfs", "/v")], [], undefined]) {
+    for (const folders of [[folder("remote", "vscode-remote", "/r"), folder("virtual", "vscode-vfs", "/v"), folder("share", "file", "\\server\share", "server")], [], undefined]) {
       const p = picker(() => 0);
       const warned: string[] = [];
       expect(await chooseWorkspaceFolder(folders, p.pick, (m) => warned.push(m))).toBeNull();

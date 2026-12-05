@@ -295,15 +295,16 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
       setTasks((current) => [...current, task]);
       setNextPolicy((current) => ({ ...current, [task.id]: chosen }));
       setSelectedId(task.id);
+      client.taskOpened?.(task.id);
     },
     [client],
   );
 
-  const select = (id: string) => setSelectedId(id);
-  // The editor's status bar follows the task open here.
-  useEffect(() => {
-    if (selectedId !== null) client.taskOpened?.(selectedId);
-  }, [client, selectedId]);
+  // The editor's status bar follows the task the user opens here, each time it is opened.
+  const select = (id: string) => {
+    setSelectedId(id);
+    client.taskOpened?.(id);
+  };
   // A task chosen in the palette comes with the record the palette read, which this list may not
   // hold yet (another window created it) or hold at an older revision. Merge it, open it, and read
   // it back so the list is current.
@@ -312,6 +313,7 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
       current.some((t) => t.id === task.id) ? current.map((t) => (t.id === task.id && task.revision >= t.revision ? task : t)) : [...current, task],
     );
     setSelectedId(task.id);
+    client.taskOpened?.(task.id);
     void refresh(task.id);
   };
   const newTask = (project?: string) => {

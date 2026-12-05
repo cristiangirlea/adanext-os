@@ -2630,12 +2630,14 @@ with only the bundled UI as a resource root (decisions log, 2026-12-04, M4c.3).
   preselected; a pick never preselects yolo, and since a quick pick may still land on an item by
   the keyboard alone, a palette start with yolo asks once more in a modal warning. In Restricted
   Mode "Start a task" is refused before any call; cancelling and following stay offered. The
-  status bar follows the task the user last started (from the panel or the palette), cancelled,
-  followed or opened in the panel: the page tells the extension the task it opened as
+  status bar follows the task the user last started, refined or cancelled (from the panel or the
+  palette), followed or opened in the panel, and reads it again after the panel's other writes
+  (ready, accept, a decision, a finding), which add no event to its attempt's stream: the page tells the extension the task it opened as
   `{type: "opened", taskId}` through `AdaClient.taskOpened`, which only the webview adapter
   implements. Each event of the task's attempt, and each reconnection, reads the task again; a
   burst of events costs one more read. The panel's folder chooser is a quick pick of the
-  workspace's `file` folders, the first one preselected; a workspace with none is refused with a
+  workspace's local `file` folders (a network share's has an authority and is left out), the first
+  one preselected; a workspace with none is refused with a
   message and no pick. Reason: the palette offers what the panel offers, with no new way for a
   path or a mode to enter.
 

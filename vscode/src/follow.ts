@@ -31,6 +31,8 @@ export function taskStatus(task: Task): TaskStatus {
 
 export interface Follower {
   follow(taskId: string): Promise<void>;
+  // Reads the followed task again, if any.
+  refresh(): Promise<void>;
   dispose(): void;
 }
 
@@ -91,6 +93,7 @@ export function createFollower(deps: {
       current = following;
       await refresh(following);
     },
+    refresh: () => (current ? refresh(current) : Promise.resolve()),
     dispose: stop,
   };
 }

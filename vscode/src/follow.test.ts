@@ -136,11 +136,26 @@ describe("following a task", () => {
   it("stops reading a task once another is followed or the follower is disposed", async () => {
     vi.useFakeTimers();
     const h = harness();
-    h.states.push(task("running", { id: "a1", state: "running" }));
+    h.states.push(task("running", { id: "a1", state: "running" }), task("accepted"));
     await h.follower.follow("t1");
+    await h.follower.follow("t2");
+    await vi.advanceTimersByTimeAsync(followPollMs * 3);
+    expect(h.reads()).toBe(2);
+    h.states.push(task("running", { id: "a1", state: "running" }));
+    await h.follower.follow("t3");
     h.follower.dispose();
     await vi.advanceTimersByTimeAsync(followPollMs * 3);
-    expect(h.reads()).toBe(1);
+    expect(h.reads()).toBe(3);
+  });
+
+  it("reads the followed task again when asked, and nothing when none is followed", async () => {
+    const h = harness();
+    await h.follower.refresh();
+    expect(h.reads()).toBe(0);
+    h.states.push(task("awaiting_review"), task("accepted"));
+    await h.follower.follow("t1");
+    await h.follower.refresh();
+    expect(h.shown.at(-1)).toBe("$(tasklist) Ada: accepted");
   });
 
   it("says when the task cannot be read, and stops its stream when disposed", async () => {

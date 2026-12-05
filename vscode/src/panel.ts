@@ -54,6 +54,10 @@ export interface PanelSession {
 
 // One panel's session with the dispatcher: post sends to the page.
 const taskId = /^[A-Za-z0-9_-]{1,128}$/;
+// The status bar follows a task the page starts, refines or cancels, and reads it again after the
+// page's other writes, which add no event to its attempt's stream.
+const followed = new Set(["start", "refine", "cancel"]);
+const writes = new Set(["ready", "accept", "decide", "addFinding"]);
 
 export function createPanelSession<C extends Caller>(options: {
   dispatcher: Pick<Dispatcher<C>, "handle" | "drop" | "close">;
@@ -62,7 +66,10 @@ export function createPanelSession<C extends Caller>(options: {
   post: (message: unknown) => void;
   // The task the user opened or started in this panel.
   opened?: (taskId: string) => void;
+  // A start, refine or cancel adad accepted, of this task.
   started?: (taskId: string) => void;
+  // Another write adad accepted, which may have changed the followed task.
+  changed?: () => void;
 }): PanelSession {
   const handle = createPanelHandler(options.dispatcher, options.caller, options.trusted);
   let disposed = false;
@@ -93,7 +100,10 @@ export function createPanelSession<C extends Caller>(options: {
       }
       if (disposed) return;
       const c = call(message);
-      if (answer.result.ok && c?.method === "start" && Array.isArray(c.args) && typeof c.args[0] === "string") options.started?.(c.args[0]);
+      if (answer.result.ok && c && Array.isArray(c.args)) {
+        if (followed.has(c.method as string) && typeof c.args[0] === "string") options.started?.(c.args[0]);
+        else if (writes.has(c.method as string)) options.changed?.();
+      }
       options.post(answer);
     },
     dispose() {

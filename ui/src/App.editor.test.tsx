@@ -49,11 +49,14 @@ describe("the editor's channel", () => {
     render(<Root client={client} />);
     await flush();
     expect(client.calls.filter((c) => c.startsWith("opened:"))).toEqual([]);
-    fireEvent.click(screen.getByText("add a test"));
+    fireEvent.click(screen.getByText("add a test", { selector: "td" }));
     await flush();
-    fireEvent.click(screen.getByText("fix the build"));
+    fireEvent.click(screen.getByText("fix the build", { selector: "td" }));
     await flush();
-    expect(client.calls.filter((c) => c.startsWith("opened:"))).toEqual(["opened:t2", "opened:t1"]);
+    // Opened again after the shell followed something else: the shell hears of it again.
+    fireEvent.click(screen.getByText("fix the build", { selector: "td" }));
+    await flush();
+    expect(client.calls.filter((c) => c.startsWith("opened:"))).toEqual(["opened:t2", "opened:t1", "opened:t1"]);
   });
 
   it("never reads the listener for its banner, at mount or on any poll", async () => {

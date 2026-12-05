@@ -7,7 +7,7 @@ import { restricted } from "./panel";
 
 export interface WorkspaceFolderLike {
   name: string;
-  uri: { scheme: string; fsPath: string };
+  uri: { scheme: string; authority: string; fsPath: string };
 }
 
 export interface PickItem<T> {
@@ -27,7 +27,8 @@ export async function chooseWorkspaceFolder(folders: readonly WorkspaceFolderLik
     warn("Open a folder in VS Code first: Ada imports a folder of this workspace.");
     return null;
   }
-  const local = folders.filter((f) => f.uri.scheme === "file");
+  // A file URI with an authority is a network share, which adad refuses as a local path.
+  const local = folders.filter((f) => f.uri.scheme === "file" && f.uri.authority === "");
   if (local.length === 0) {
     warn("Ada imports only folders on this computer: this workspace's folders are remote or virtual.");
     return null;
