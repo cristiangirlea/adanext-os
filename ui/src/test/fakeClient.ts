@@ -233,6 +233,10 @@ export class FakeClient implements AdaClient {
     this.check("ready");
     return this.update(id, revision, "ready");
   }
+  taskOpened(id: string): void {
+    this.calls.push(`opened:${id}`);
+  }
+
   async start(id: string, revision: number, policy: ExecutionPolicy): Promise<StartedTask> {
     this.check("start", id, revision, policy);
     this.calls.push(`start:${policy.backend}:${policy.mode}`);

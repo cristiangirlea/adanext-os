@@ -43,6 +43,19 @@ describe("the editor's channel", () => {
     expect(actions.some((a) => a.includes("Create a task"))).toBe(true);
   });
 
+  it("tells the shell each task the user opens", async () => {
+    const client = new FakeClient([makeTask({ id: "t1", objective: "fix the build", project: "p1" }), makeTask({ id: "t2", objective: "add a test", project: "p1" })], "editor");
+    client.projectList = [{ id: "p1", name: "repo", role: "owner", created: "", default_mode: "auto" }];
+    render(<Root client={client} />);
+    await flush();
+    expect(client.calls.filter((c) => c.startsWith("opened:"))).toEqual([]);
+    fireEvent.click(screen.getByText("add a test"));
+    await flush();
+    fireEvent.click(screen.getByText("fix the build"));
+    await flush();
+    expect(client.calls.filter((c) => c.startsWith("opened:"))).toEqual(["opened:t2", "opened:t1"]);
+  });
+
   it("never reads the listener for its banner, at mount or on any poll", async () => {
     vi.useFakeTimers();
     const client = new FakeClient([], "editor");

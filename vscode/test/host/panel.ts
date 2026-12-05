@@ -13,7 +13,12 @@ function fail(message: string): never {
   throw new Error(`panel: ${message}`);
 }
 
-export async function panelScenario(api: AdaExtension): Promise<void> {
+export interface PanelCalls {
+  call(method: string, args: unknown[]): Promise<BridgeResult<unknown>>;
+  value<T>(method: string, args: unknown[]): Promise<T>;
+}
+
+export async function panelScenario(api: AdaExtension): Promise<PanelCalls> {
   if (!api.panels) fail("the extension offers no test view in the test mode");
   // "Ada: Open" twice at once gives one panel.
   await Promise.all([vscode.commands.executeCommand("adanext.open"), vscode.commands.executeCommand("adanext.open")]);
@@ -101,4 +106,5 @@ export async function panelScenario(api: AdaExtension): Promise<void> {
     if (result.ok || result.error.code !== code) fail(`${method} answered ${JSON.stringify(result)}, not ${code}`);
   }
   await value("listTasks", []);
+  return { call, value };
 }

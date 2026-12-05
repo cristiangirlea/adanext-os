@@ -300,6 +300,10 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
   );
 
   const select = (id: string) => setSelectedId(id);
+  // The editor's status bar follows the task open here.
+  useEffect(() => {
+    if (selectedId !== null) client.taskOpened?.(selectedId);
+  }, [client, selectedId]);
   // A task chosen in the palette comes with the record the palette read, which this list may not
   // hold yet (another window created it) or hold at an older revision. Merge it, open it, and read
   // it back so the list is current.

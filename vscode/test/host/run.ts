@@ -27,6 +27,11 @@ async function main(): Promise<void> {
   const workspace = path.join(work, "workspace");
   await mkdir(path.join(workspace, ".vscode"), { recursive: true });
   await writeFile(path.join(workspace, ".vscode", "settings.json"), JSON.stringify({ "adanext.coordinatorPath": exe("adad") }));
+  // A repository, so the panel can import it.
+  const git = (...args: string[]) => promisify(execFile)("git", ["-c", "user.name=Ada test", "-c", "user.email=ada@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: workspace });
+  await git("init", "-q", "-b", "main");
+  await git("add", ".");
+  await git("commit", "-q", "-m", "workspace");
   const vscodeExecutablePath = await downloadAndUnzipVSCode({ version, cachePath: path.join(root, ".vscode-test") });
 
   const host = async (scenario: string, user: Record<string, string>, expect: string, started = false, panel = false) => {

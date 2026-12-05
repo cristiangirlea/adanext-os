@@ -1,0 +1,89 @@
+import * as vscode from "vscode";
+import type { ChosenFolder, Project, Task } from "../../../ui/src/client/api";
+import type { AdaExtension } from "../../src/extension";
+import type { PanelCalls } from "./panel";
+
+// The workspace actions in the test host, against the real adad: the panel imports the open
+// folder through VS Code's quick pick, a path the page sends is refused, and the palette starts a
+// task with readonly preselected, follows it to its result in the status bar, and cancels another.
+
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const accept = () => vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+
+function fail(message: string): never {
+  throw new Error(`workspace: ${message}`);
+}
+
+export async function workspaceScenario(api: AdaExtension, { call, value }: PanelCalls): Promise<void> {
+  const ws = api.workspace ?? fail("the extension offers no test view of its quick picks");
+  const status = () => ws.taskStatusText();
+  const until = async (what: string, check: () => boolean | Promise<boolean>, ms = 30_000) => {
+    for (let waited = 0; !(await check()); waited += 250) {
+      if (waited > ms) fail(`${what}; the status bar says "${status()}"`);
+      await delay(250);
+    }
+  };
+
+  // The panel's start before this scenario is the task the status bar follows.
+  if (!status().startsWith("$(tasklist) Ada: ")) fail(`the status bar does not follow the panel's start: "${status()}"`);
+
+  // The panel's task runs until it is cancelled; the palette's tasks would queue behind it.
+  for (const running of (await value<Task[]>("listTasks", [])).filter((t) => ["preparing", "running", "verifying"].includes(t.state))) await value("cancel", [running.id, running.revision]);
+
+  // Import: the page asks for a folder and VS Code's quick pick answers with the open workspace.
+  const asked = call("chooseFolder", []);
+  const folderPick = await ws.nextPick();
+  const folder = vscode.workspace.workspaceFolders?.[0] ?? fail("no workspace folder is open");
+  if (folderPick.title !== "Import a repository" || folderPick.labels.join() !== folder.name) fail(`the folder pick offered ${JSON.stringify(folderPick)}`);
+  await accept();
+  const chosen = await asked;
+  if (!chosen.ok) fail(`chooseFolder was refused: ${JSON.stringify(chosen.error)}`);
+  const { handle, path } = chosen.value as ChosenFolder;
+  if (path !== folder.uri.fsPath) fail(`the chosen path is ${path}, not the workspace's ${folder.uri.fsPath}`);
+  await value("inspectFolder", [handle]);
+  const project = await value<Project>("importFolder", [handle, "workspace"]);
+  if (!project.id) fail("the import made no project");
+  // A path the page sends itself never reaches adad.
+  const sent = await call("importFolder", [{ path: folder.uri.fsPath }, "sent"]);
+  if (sent.ok || sent.error.code !== "path_refused") fail(`a path sent by the page answered ${JSON.stringify(sent)}`);
+
+  // A start from the palette: readonly first and preselected; the status bar follows to the result.
+  const ready = async (objective: string) => {
+    const created = await value<Task>("createTask", [{ project: "project", objective }]);
+    return value<Task>("ready", [created.id, created.revision]);
+  };
+  const paletteStart = async (task: Task) => {
+    const started = vscode.commands.executeCommand("adanext.startTask");
+    const taskPick = await ws.nextPick();
+    if (!taskPick.labels.includes(task.objective)) fail(`the start offered ${JSON.stringify(taskPick.labels)}`);
+    taskPick.select(task.objective);
+    await accept();
+    const modePick = await ws.nextPick();
+    if (modePick.labels[0] !== "readonly" || modePick.active.join() !== "readonly") fail(`the modes were offered as ${JSON.stringify(modePick)}`);
+    await accept();
+    await started;
+    const read = await value<Task>("getTask", [task.id]);
+    if (read.attempt?.mode !== "readonly") fail(`the palette started ${JSON.stringify(read.attempt)}, not readonly`);
+  };
+
+  const finishing = await ready("complete the palette's task");
+  await paletteStart(finishing);
+  let final: Task = finishing;
+  // An engine's success is recorded as verifying (M2), with the attempt ended.
+  await until("the palette's task never finished", async () => (final = await value<Task>("getTask", [finishing.id])).attempt?.state.startsWith("ended") === true);
+  const words = final.state.replace(/_/g, " ");
+  await until(`the status bar never showed the result, ${words}`, () => status() === `$(tasklist) Ada: ${words}`);
+
+  // Cancel from the palette: the status bar follows the cancelled task to its end.
+  const holding = await ready("hold until cancelled");
+  await paletteStart(holding);
+  await until("the held task never ran", async () => (await value<Task>("getTask", [holding.id])).state === "running");
+  const cancelled = vscode.commands.executeCommand("adanext.cancelTask");
+  const cancelPick = await ws.nextPick();
+  if (!cancelPick.labels.includes(holding.objective)) fail(`the cancel offered ${JSON.stringify(cancelPick.labels)}`);
+  cancelPick.select(holding.objective);
+  await accept();
+  await cancelled;
+  await until("the cancelled task never ended", async () => (await value<Task>("getTask", [holding.id])).state === "canceled");
+  await until("the status bar never showed the cancel", () => status() === "$(tasklist) Ada: canceled");
+}
