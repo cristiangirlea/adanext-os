@@ -14,8 +14,8 @@ export interface ShownPick {
   title: string;
   labels: string[];
   active: string[];
-  // Makes the item with this label the active one, as the arrow keys would.
-  select(label: string): void;
+  // The labels of the items active now.
+  activeNow(): string[];
 }
 
 export interface WorkspaceActions {
@@ -53,9 +53,7 @@ export function createWorkspaceActions(context: vscode.ExtensionContext, socket:
           title: options.title,
           labels: qp.items.map((i) => i.label),
           active: qp.activeItems.map((i) => i.label),
-          select: (label) => {
-            qp.activeItems = qp.items.filter((i) => i.label === label);
-          },
+          activeNow: () => qp.activeItems.map((i) => i.label),
         };
         const waiter = waiting.shift();
         if (waiter) waiter(view);

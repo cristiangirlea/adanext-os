@@ -18,9 +18,7 @@ export interface PanelCalls {
   value<T>(method: string, args: unknown[]): Promise<T>;
   // The task the panel started.
   started: string;
-  // Reloads the page and waits for it to render again.
-  reload(): Promise<void>;
-  // Clicks the task with this objective in the page's list.
+  // Opens the task with this objective through the page's command palette.
   open(objective: string): Promise<void>;
 }
 
@@ -116,15 +114,10 @@ export async function panelScenario(api: AdaExtension): Promise<PanelCalls> {
     if (result.ok || result.error.code !== code) fail(`${method} answered ${JSON.stringify(result)}, not ${code}`);
   }
   await value("listTasks", []);
-  const reload = async () => {
-    const loads = view.replies.filter((r) => r.kind === "loaded").length;
-    await view.ask({ type: "probe-reload" }, () => view.replies.filter((r) => r.kind === "loaded").length > loads);
-    await rendered();
-  };
   const open = async (objective: string) => {
     const asked = ++ref;
     const reply = await view.ask({ type: "probe-open", ref: asked, text: objective }, (r) => r.kind === "opened" && r.ref === asked);
-    if (reply.found !== 1) fail(`the page lists ${String(reply.found)} tasks named "${objective}"`);
+    if (reply.found !== 1) fail(`the page's palette offers ${String(reply.found)} tasks named "${objective}"`);
   };
-  return { call, value, started: started.id, reload, open };
+  return { call, value, started: started.id, open };
 }

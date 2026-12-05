@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import type { ChosenFolder, Project, Task } from "../../../ui/src/client/api";
+import type { ShownPick } from "../../src/actionsHost";
 import type { AdaExtension } from "../../src/extension";
 import { taskStatus } from "../../src/follow";
 import type { PanelCalls } from "./panel";
@@ -10,12 +11,17 @@ import type { PanelCalls } from "./panel";
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const accept = () => vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+// Accepts a pick that offers exactly this one item.
+async function acceptOnly(pick: ShownPick, label: string): Promise<void> {
+  if (pick.labels.join() !== label) throw new Error(`workspace: "${pick.title}" offered ${JSON.stringify(pick.labels)}, not only "${label}"`);
+  await accept();
+}
 
 function fail(message: string): never {
   throw new Error(`workspace: ${message}`);
 }
 
-export async function workspaceScenario(api: AdaExtension, { call, value, started: panelTask, reload, open }: PanelCalls): Promise<void> {
+export async function workspaceScenario(api: AdaExtension, { call, value, started: panelTask, open }: PanelCalls): Promise<void> {
   const ws = api.workspace ?? fail("the extension offers no test view of its quick picks");
   const status = () => ws.taskStatusText();
   const until = async (what: string, check: () => boolean | Promise<boolean>, ms = 30_000) => {
@@ -58,17 +64,29 @@ export async function workspaceScenario(api: AdaExtension, { call, value, starte
   };
   const paletteStart = async (task: Task) => {
     const started = vscode.commands.executeCommand("adanext.startTask");
-    const taskPick = await ws.nextPick();
-    if (!taskPick.labels.includes(task.objective)) fail(`the start offered ${JSON.stringify(taskPick.labels)}`);
-    taskPick.select(task.objective);
-    await accept();
+    await acceptOnly(await ws.nextPick(), task.objective);
     const modePick = await ws.nextPick();
     if (modePick.labels[0] !== "readonly" || modePick.active.join() !== "readonly") fail(`the modes were offered as ${JSON.stringify(modePick)}`);
+    // Accepted as offered, with no choice made: readonly is what VS Code holds active.
+    await delay(200);
+    if (modePick.activeNow().join() !== "readonly") fail(`VS Code holds ${JSON.stringify(modePick.activeNow())} active, not readonly`);
     await accept();
     await started;
     const read = await value<Task>("getTask", [task.id]);
     if (read.attempt?.mode !== "readonly") fail(`the palette started ${JSON.stringify(read.attempt)}, not readonly`);
   };
+
+  // Cancel from the palette: the status bar follows the cancelled task to its end.
+  const holding = await ready("hold until cancelled");
+  await paletteStart(holding);
+  await until("the held task never ran", async () => (await value<Task>("getTask", [holding.id])).state === "running");
+  await until("the status bar never showed the held task running", () => status() === "$(tasklist) Ada: running");
+  // Nothing else runs or verifies yet, so the cancel offers the held task alone.
+  const cancelled = vscode.commands.executeCommand("adanext.cancelTask");
+  await acceptOnly(await ws.nextPick(), holding.objective);
+  await cancelled;
+  await until("the cancelled task never ended", async () => (await value<Task>("getTask", [holding.id])).state === "canceled");
+  await until("the status bar never showed the cancel", shows(holding.id));
 
   const finishing = await ready("complete the palette's task");
   await paletteStart(finishing);
@@ -78,23 +96,9 @@ export async function workspaceScenario(api: AdaExtension, { call, value, starte
   const words = final.state.replace(/_/g, " ");
   await until(`the status bar never showed the result, ${words}`, () => status() === `$(tasklist) Ada: ${words}`);
 
-  // Cancel from the palette: the status bar follows the cancelled task to its end.
-  const holding = await ready("hold until cancelled");
-  await paletteStart(holding);
-  await until("the held task never ran", async () => (await value<Task>("getTask", [holding.id])).state === "running");
-  await until("the status bar never showed the held task running", () => status() === "$(tasklist) Ada: running");
-  const cancelled = vscode.commands.executeCommand("adanext.cancelTask");
-  const cancelPick = await ws.nextPick();
-  if (!cancelPick.labels.includes(holding.objective)) fail(`the cancel offered ${JSON.stringify(cancelPick.labels)}`);
-  cancelPick.select(holding.objective);
-  await accept();
-  await cancelled;
-  await until("the cancelled task never ended", async () => (await value<Task>("getTask", [holding.id])).state === "canceled");
-  await until("the status bar never showed the cancel", () => status() === "$(tasklist) Ada: canceled");
-
-  // A task the user opens in the page is the one the status bar follows; reloaded, the page
-  // lists the tasks the calls above created.
-  await reload();
-  await open(finishing.objective);
-  await until("the status bar never followed the task opened in the page", shows(finishing.id));
+  // A task the user opens in the page, here through its command palette, which reads the tasks the
+  // calls above created, is the one the status bar follows.
+  const opened = await ready("opened in the page");
+  await open(opened.objective);
+  await until("the status bar never followed the task opened in the page", () => status() === "$(tasklist) Ada: ready");
 }
