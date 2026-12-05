@@ -87,6 +87,19 @@ describe("the dispatcher's allowlist", () => {
   });
 });
 
+describe("reading a task's files", () => {
+  it("reads a path at the agent-changes commit, or at the base when asked, and refuses any other side before a request", async () => {
+    const { fake, dispatcher } = await dispatcherTo((_req, res) => json(res, 200, { type: "blob" }), editorMethods);
+    const c = caller("a");
+    expect((await dispatcher.handle(c, "files", ["t1", "src/a b.ts"])).ok).toBe(true);
+    expect((await dispatcher.handle(c, "files", ["t1", "src/a b.ts", "base"])).ok).toBe(true);
+    for (const args of [["t1", "a", "tip"], ["t1", "a", ""], ["t1", "a", null], ["t1", "a", "base", "x"]]) {
+      expect((await dispatcher.handle(c, "files", args)).ok, JSON.stringify(args)).toBe(false);
+    }
+    expect(fake.requests.map((r) => r.url)).toEqual(["/v1/tasks/t1/files?path=src%2Fa%20b.ts", "/v1/tasks/t1/files?path=src%2Fa%20b.ts&at=base"]);
+  });
+});
+
 describe("per-caller state", () => {
   it("keeps a chosen folder to the caller that chose it", async () => {
     const { fake, dispatcher } = await dispatcherTo((_req, res) => json(res, 200, { blockers: [] }), desktopMethods, async () => folder);

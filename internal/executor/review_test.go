@@ -151,6 +151,20 @@ func TestRefineStartsASecondAttemptOnTheRequestersProfileThatSeesTheFailedFirstA
 	if status != 200 || !bytes.Contains(data, []byte(`"content":"from the first attempt\n"`)) {
 		t.Fatalf("files = %d %s", status, data)
 	}
+	// At base, a path reads at the imported-changes commit: the snapshot's own a.txt, and not the attempts' files.
+	status, data = call("w", "GET", "/v1/tasks/task/files?path=a.txt&at=base", "", "", nil)
+	if status != 200 || !bytes.Contains(data, []byte(`"content":"one\nstaged\nunstaged\n"`)) || !bytes.Contains(data, []byte(`"commit":"`+changes.Base+`"`)) {
+		t.Fatalf("a.txt at base = %d %s", status, data)
+	}
+	if status, data := call("w", "GET", "/v1/tasks/task/files?path=first.txt&at=base", "", "", nil); status != 404 {
+		t.Fatalf("a path missing at base = %d %s", status, data)
+	}
+	if err := s.CreateUser(context.Background(), "x", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if status, data := call("x", "GET", "/v1/tasks/task/files?path=a.txt&at=base", "", "", nil); status != 404 {
+		t.Fatalf("a non-member's read at base = %d %s", status, data)
+	}
 	// An accept by the first attempt's actor, who is an owner too, binds what the changes showed.
 	if status, data := call("u", "POST", "/v1/tasks/task/accept", "stale", revisionOf(t, s), map[string]any{"commit": changes.Base, "generation": changes.Generation}); status != 409 {
 		t.Fatalf("an accept of an older commit = %d %s", status, data)

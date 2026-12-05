@@ -12,7 +12,7 @@ import type { PanelCalls } from "./panel";
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const accept = () => vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
 // Accepts a pick that offers exactly this one item.
-async function acceptOnly(pick: ShownPick, label: string): Promise<void> {
+export async function acceptOnly(pick: ShownPick, label: string): Promise<void> {
   if (pick.labels.join() !== label) throw new Error(`workspace: "${pick.title}" offered ${JSON.stringify(pick.labels)}, not only "${label}"`);
   await accept();
 }
@@ -21,7 +21,13 @@ function fail(message: string): never {
   throw new Error(`workspace: ${message}`);
 }
 
-export async function workspaceScenario(api: AdaExtension, { call, value, started: panelTask, open }: PanelCalls): Promise<void> {
+// The folder the panel imported: its handle, which takes a snapshot, and its project.
+export interface Imported {
+  handle: string;
+  project: string;
+}
+
+export async function workspaceScenario(api: AdaExtension, { call, value, started: panelTask, open }: PanelCalls): Promise<Imported> {
   const ws = api.workspace ?? fail("the extension offers no test view of its quick picks");
   const status = () => ws.taskStatusText();
   const until = async (what: string, check: () => boolean | Promise<boolean>, ms = 30_000) => {
@@ -101,4 +107,5 @@ export async function workspaceScenario(api: AdaExtension, { call, value, starte
   const opened = await ready("opened in the page");
   await open(opened.objective);
   await until("the status bar never followed the task opened in the page", () => status() === "$(tasklist) Ada: ready");
+  return { handle, project: project.id };
 }

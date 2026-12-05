@@ -284,7 +284,8 @@ type fileJSON struct {
 }
 
 // files lists a directory or reads a file of the newest agent-changes commit, ?path= naming it
-// ("" for the root), through git alone, for a current member.
+// ("" for the root), through git alone, for a current member; ?at=base reads the
+// imported-changes commit instead, the base the changes route diffs from.
 func (h *handler) files(w http.ResponseWriter, r *http.Request) {
 	user, ok := h.actor(w, r)
 	if !ok {
@@ -296,8 +297,17 @@ func (h *handler) files(w http.ResponseWriter, r *http.Request) {
 		reviewError(w, err)
 		return
 	}
-	path := r.URL.Query().Get("path")
-	view, err := h.exec.Review.Files(r.Context(), rs.Project, a.TestedCommit, path, cfg, maxFileEntries, maxFileBytes)
+	query := r.URL.Query()
+	commit := a.TestedCommit
+	if at, ok := query["at"]; ok {
+		if len(at) != 1 || at[0] != "base" {
+			writeError(w, 400, "bad_request")
+			return
+		}
+		commit = a.ImportedCommit
+	}
+	path := query.Get("path")
+	view, err := h.exec.Review.Files(r.Context(), rs.Project, commit, path, cfg, maxFileEntries, maxFileBytes)
 	if err != nil {
 		reviewError(w, err)
 		return

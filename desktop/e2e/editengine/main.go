@@ -2,7 +2,8 @@
 
 // A test-only protocol shim for the workspace flow: the existing fake engine does the protocol,
 // while this peer, on the start message, writes the agent's changes into the task's working
-// directory (the attempt's worktree), so Ada has something to commit, check and show. It runs
+// directory (the attempt's worktree), so Ada has something to commit, check and show; the
+// editor's diff view gets its own set (diffPrompt). It runs
 // no model and executes nothing from the task's text.
 package main
 
@@ -29,6 +30,41 @@ var edits = map[string]string{
 	"README.md":             "# fixture\n\nEdited by the agent: <b>bold</b> <script>alert(1)</script>\n",
 	"notes/rtl\u202etxt.md": "named to look like a .txt file\n",
 	"fixtures/key.txt":      "key = \"AKIA" + strings.Repeat("Q", 16) + "\"\n",
+}
+
+// diffPrompt starts the prompt of a task whose changes the editor's diff view shows: an edit, a
+// rename, a deletion, an addition, a file over the 1 MiB read limit and a binary file, against
+// the files the extension's test workspace commits under src/.
+const diffPrompt = "complete the diff view"
+
+var diffEdits = map[string]string{
+	"src/edit.txt":     "one\ntwo, from the agent\n",
+	"src/new-name.txt": renamed + "and one line more\n",
+	"src/added.txt":    "added by the agent\n",
+	"src/big.txt":      strings.Repeat("a line of a file over the read limit\n", 40000),
+	"src/image.bin":    "\x00\x01\x02 binary\n",
+}
+
+// renamed is src/old-name.txt as the test workspace commits it.
+const renamed = "the first line\nthe second line\nthe third line\nthe fourth line\nthe fifth line\nthe sixth line\n"
+
+var diffRemoved = []string{"src/old-name.txt", "src/remove.txt"}
+
+// write applies one set of edits to the task's working directory, logging what fails.
+func write(dir string, set map[string]string, removed []string) {
+	for name, content := range set {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		} else if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}
+	for _, name := range removed {
+		if err := os.Remove(filepath.Join(dir, filepath.FromSlash(name))); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}
 }
 
 func run() error {
@@ -63,17 +99,15 @@ func run() error {
 			var start struct {
 				Type string `json:"type"`
 				Task struct {
-					Dir string `json:"dir"`
+					Dir    string `json:"dir"`
+					Prompt string `json:"prompt"`
 				} `json:"task"`
 			}
 			if json.Unmarshal(line, &start) == nil && start.Type == "start" && start.Task.Dir != "" {
-				for name, content := range edits {
-					path := filepath.Join(start.Task.Dir, filepath.FromSlash(name))
-					if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-						fmt.Fprintln(os.Stderr, err)
-					} else if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-						fmt.Fprintln(os.Stderr, err)
-					}
+				if strings.HasPrefix(start.Task.Prompt, diffPrompt) {
+					write(start.Task.Dir, diffEdits, diffRemoved)
+				} else {
+					write(start.Task.Dir, edits, nil)
 				}
 			}
 			if _, err := input.Write(append(line, '\n')); err != nil {

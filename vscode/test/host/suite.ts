@@ -3,6 +3,7 @@ import path from "node:path";
 import * as vscode from "vscode";
 import type { AdaExtension } from "../../src/extension";
 import { panelScenario } from "./panel";
+import { changesScenario } from "./changes";
 import { workspaceScenario } from "./workspace";
 
 // Runs inside VS Code's extension test host, once per scenario the runner starts: it waits for the
@@ -24,5 +25,8 @@ export async function run(): Promise<void> {
   if (expected === "connected" && process.env.ADA_STARTED === "1" && !existsSync(path.join(process.env.ADANEXT_STATE_DIR!))) {
     throw new Error("adad's state directory was not made");
   }
-  if (process.env.ADA_PANEL === "1") await workspaceScenario(api, await panelScenario(api));
+  if (process.env.ADA_PANEL === "1") {
+    const calls = await panelScenario(api);
+    await changesScenario(api, calls, await workspaceScenario(api, calls));
+  }
 }

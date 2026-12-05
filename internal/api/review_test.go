@@ -49,7 +49,7 @@ func (f *fakeReviewer) Changes(_ context.Context, project, from, to, _ string, _
 }
 
 func (f *fakeReviewer) Files(_ context.Context, _, commit, path, _ string, _ int, _ int64) (source.FileView, error) {
-	f.record("files " + path)
+	f.record("files " + path + "@" + commit[:1])
 	if path == "lib" {
 		return source.FileView{Commit: commit, Path: path, Type: "submodule", Mode: "160000", Size: -1, Submodule: strings.Repeat("2", 40)}, nil
 	}
@@ -185,7 +185,7 @@ var refineBody = map[string]any{"backend": "codex", "mode": "auto"}
 
 func TestANonMemberGets404FromChangesAndFiles(t *testing.T) {
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
-	for _, path := range []string{"/changes", "/files", "/files?path=link", "/findings"} {
+	for _, path := range []string{"/changes", "/files", "/files?path=link", "/files?path=main.go&at=base", "/findings"} {
 		if status, data := f.do(t, "bob", "GET", "/v1/tasks/rt"+path, "", "", nil); status != 404 {
 			t.Errorf("%s by a non-member = %d %s", path, status, data)
 		}
@@ -222,6 +222,26 @@ func TestChangesShowTheTasksOwnDiffMarkProviderFilesAndTheGenerationToAccept(t *
 	status, data = f.do(t, "dave", "GET", "/v1/tasks/rt/files?path=bin", "", "", nil)
 	if status != 200 || !bytes.Contains(data, []byte(`"encoding":"base64"`)) || !bytes.Contains(data, []byte(`"content":"/wA="`)) {
 		t.Fatalf("a binary file = %d %s", status, data)
+	}
+}
+
+func TestFilesAtBaseReadThePathAtTheImportedChangesCommitAndAnyOtherAtIsRefused(t *testing.T) {
+	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
+	status, data := f.do(t, "dave", "GET", "/v1/tasks/rt/files?path=main.go&at=base", "", "", nil)
+	if status != 200 || decodeJSON[fileJSON](t, data).Commit != importedCommit {
+		t.Fatalf("files at base = %d %s", status, data)
+	}
+	status, data = f.do(t, "dave", "GET", "/v1/tasks/rt/files?path=main.go", "", "", nil)
+	if status != 200 || decodeJSON[fileJSON](t, data).Commit != reviewedCommit {
+		t.Fatalf("files = %d %s", status, data)
+	}
+	for _, at := range []string{"tip", "BASE", importedCommit, "base&at=base"} {
+		if status, data := f.do(t, "dave", "GET", "/v1/tasks/rt/files?path=main.go&at="+at, "", "", nil); status != 400 || !bytes.Contains(data, []byte(`"bad_request"`)) {
+			t.Errorf("files at %q = %d %s", at, status, data)
+		}
+	}
+	if calls := f.reviewer.recorded(); len(calls) != 2 || calls[0] != "files main.go@"+importedCommit[:1] || calls[1] != "files main.go@"+reviewedCommit[:1] {
+		t.Fatalf("calls %v", calls)
 	}
 }
 
