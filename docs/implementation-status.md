@@ -12,7 +12,7 @@ are in `docs/backlog.md`.
 | M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | #83: online-only metadata is read through the cloud filter (tests, 2026-12-04) |
 | M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's Ubuntu demonstration (#124, open; owner action 13); Windows recorded 2026-12-01. The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
-| M4c Editor integration | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 implemented (#195), M4c.2 implemented (#199), M4c.3 implemented (#201), evidence below; #92 open | M4c.4 next |
+| M4c Editor integration | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 implemented (#195), M4c.2 implemented (#199), M4c.3 implemented (#201), M4c.4 implemented (#204), evidence below; #92 open | M4c.5 next |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
 | M5 VMware execution | not started | | Packer and VM storage location, see below |
 | M6 Resume intelligence | not started | The citation support check in `docs/backlog.md` (#133; #131 open) | |
@@ -689,6 +689,39 @@ with only the bundled UI as a resource root (decisions log, 2026-12-04, M4c.3).
 - The host runs with workspace trust off, so Restricted Mode's refusals (`start`, `refine`, an
   allowing `decide`, the import calls) are covered by `vscode/src/panel.test.ts` only, and a
   reload inside the panel by the session's unit tests only.
+- Not yet run: the Linux host run under xvfb and the windows-latest job on `main`.
+
+### M4c.4 workspace actions (2026-12-05, #204)
+
+Implemented, not yet verified on CI. The panel's import takes one of the workspace's own local
+folders, picked in a VS Code quick pick on the extension's side; the page never sends a path. The
+command palette starts a ready task ("Ada: Start a task", readonly first and preselected, yolo only
+after a modal warning), cancels one and follows one, and a status bar item shows the state of the
+task the user last started, refined, cancelled, followed or opened in the panel, read again on its
+attempt's events and every few seconds while it is active; it opens the panel (decisions log,
+2026-12-05, M4c.4).
+
+- `bash scripts/check.sh` on Windows (the branch's tree at `0affbbf`, `main` at `fd92bc4`), run
+  with `GOFLAGS=-p=2`: all checks passed; ui 392 tests, client-node 48 passed and 4 skipped
+  (POSIX-only), desktop 64, desktop end-to-end 13, vscode 58, the `.vsix` packed (22 files), and
+  the extension host (VS Code 1.146.0) passed its four scenarios. In the panel's, against the real
+  `adad` and the fake engine: the page's `chooseFolder` opens VS Code's quick pick, which offers
+  the open workspace folder; accepted, its path comes back with a handle that inspects and imports
+  it; an import call carrying a path is refused (`path_refused`). The status bar follows the task
+  the panel started. "Ada: Start a task" offers the one ready task, then the modes with readonly
+  first; accepted as offered, the attempt runs readonly. VS Code makes the first item active by
+  itself, so the host shows readonly is first and taken by default; the preselection rule
+  (readonly active, yolo never) is shown by `modeChoices`' unit tests. The status bar
+  shows the held task running, "Ada: Cancel a task" cancels it and the bar shows it cancelled; a
+  task the fake engine finishes is followed to its result (verifying, the attempt ended); a task
+  opened through the page's own command palette becomes the one the bar shows. `go test -race`
+  did not run (no cgo).
+- Not in the host, by unit tests only: a remote, virtual or network-share folder refused without a
+  pick (`vscode/src/workspace.test.ts`; the test workspace is one local folder, and adding a folder
+  of another scheme would restart the host), and Restricted Mode refusing the import calls and the
+  palette's start (`panel.test.ts`, `workspace.test.ts`; the host runs with workspace trust off).
+  The follower's re-reads (events, reconnection, the poll, a burst costing one read) and the panel
+  session's `opened`, `started` and `changed` are covered by `follow.test.ts` and `panel.test.ts`.
 - Not yet run: the Linux host run under xvfb and the windows-latest job on `main`.
 
 ## Decisions log
@@ -2632,7 +2665,8 @@ with only the bundled UI as a resource root (decisions log, 2026-12-04, M4c.3).
   Mode "Start a task" is refused before any call; cancelling and following stay offered. The
   status bar follows the task the user last started, refined or cancelled (from the panel or the
   palette), followed or opened in the panel, and reads it again after the panel's other writes
-  (ready, accept, a decision, a finding), which add no event to its attempt's stream: the page tells the extension the task it opened as
+  (ready, accept, a decision, a finding), which add no event to its attempt's stream: the page
+  tells the extension the task it opened as
   `{type: "opened", taskId}` through `AdaClient.taskOpened`, which only the webview adapter
   implements. Each event of the task's attempt, and each reconnection, reads the task again; a
   burst of events costs one more read. The panel's folder chooser is a quick pick of the
