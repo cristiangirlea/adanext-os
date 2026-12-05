@@ -25,6 +25,10 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   none of the owner's or desktop's controls (accounts, network access, project settings, import
   roots, stopping Ada), and in Restricted Mode it refuses import, starts, refines and a decision
   that allows a waiting start (#202).
+- The panel imports one of the workspace's own local folders, picked in VS Code; the page never
+  sends a path. The command palette starts a ready task (readonly first and preselected, yolo only
+  after a second confirmation), cancels one and follows one, and the status bar shows the state of
+  the task last started, cancelled, followed or opened in the panel, and opens the panel (#205).
 
 ### M4b Web access
 

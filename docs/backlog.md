@@ -749,7 +749,7 @@ own routes have no dispatcher method, and the editor adapter never fires `onQuit
   that policy with its fonts and theme, a call reaches `adad` and answers, events arrive, a pending
   decision is allowed from the panel by its actor, and an unknown method, a malformed argument, `stop`, `finishQuit` and one method of each refused group
   are refused before they reach `adad`.
-- [ ] **M4c.4 Workspace actions.** Import the open folder: `chooseFolder` is a quick pick of the
+- [x] **M4c.4 Workspace actions** (#204: #205, 2026-12-05). Import the open folder: `chooseFolder` is a quick pick of the
   workspace's folders on the Node side, the only way a path enters (decisions log, 2026-10-20);
   only `file` folders are offered, a remote or virtual folder is refused, and the webview never
   sends a path. Start, follow and cancel a task from the command palette and the panel; a start
