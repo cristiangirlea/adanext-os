@@ -13,7 +13,16 @@ function fail(message: string): never {
   throw new Error(`panel: ${message}`);
 }
 
-export async function panelScenario(api: AdaExtension): Promise<void> {
+export interface PanelCalls {
+  call(method: string, args: unknown[]): Promise<BridgeResult<unknown>>;
+  value<T>(method: string, args: unknown[]): Promise<T>;
+  // The task the panel started.
+  started: string;
+  // Opens the task with this objective through the page's command palette.
+  open(objective: string): Promise<void>;
+}
+
+export async function panelScenario(api: AdaExtension): Promise<PanelCalls> {
   if (!api.panels) fail("the extension offers no test view in the test mode");
   // "Ada: Open" twice at once gives one panel.
   await Promise.all([vscode.commands.executeCommand("adanext.open"), vscode.commands.executeCommand("adanext.open")]);
@@ -35,13 +44,17 @@ export async function panelScenario(api: AdaExtension): Promise<void> {
   await view.ask(undefined, (r) => r.kind === "loaded");
   let ref = 0;
   // The app renders once its first reads answer; its fonts and theme are then in use.
-  let state: Record<string, unknown> = {};
-  for (let i = 0; i < 40 && state.rendered !== true; i++) {
-    const asked = ++ref;
-    state = await view.ask({ type: "probe-state", ref: asked }, (r) => r.kind === "state" && r.ref === asked);
-    if (state.rendered !== true) await delay(500);
-  }
-  if (state.rendered !== true) fail(`the app never rendered: ${JSON.stringify(state)}`);
+  const rendered = async (): Promise<Record<string, unknown>> => {
+    let state: Record<string, unknown> = {};
+    for (let i = 0; i < 40 && state.rendered !== true; i++) {
+      const asked = ++ref;
+      state = await view.ask({ type: "probe-state", ref: asked }, (r) => r.kind === "state" && r.ref === asked);
+      if (state.rendered !== true) await delay(500);
+    }
+    if (state.rendered !== true) fail(`the app never rendered: ${JSON.stringify(state)}`);
+    return state;
+  };
+  const state = await rendered();
   if (state.theme !== "light") fail(`the theme script did not run: ${JSON.stringify(state)}`);
   const fonts = state.fonts as number[];
   if (!(fonts[0]! > 0 && fonts[1]! > 0)) fail(`the bundled fonts did not load: ${JSON.stringify(state)}`);
@@ -101,4 +114,10 @@ export async function panelScenario(api: AdaExtension): Promise<void> {
     if (result.ok || result.error.code !== code) fail(`${method} answered ${JSON.stringify(result)}, not ${code}`);
   }
   await value("listTasks", []);
+  const open = async (objective: string) => {
+    const asked = ++ref;
+    const reply = await view.ask({ type: "probe-open", ref: asked, text: objective }, (r) => r.kind === "opened" && r.ref === asked);
+    if (reply.found !== 1) fail(`the page's palette offers ${String(reply.found)} tasks named "${objective}"`);
+  };
+  return { call, value, started: started.id, open };
 }

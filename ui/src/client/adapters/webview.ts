@@ -6,7 +6,7 @@ import { createApi, type Ipc } from "./bridgeApi";
 // no connect-src) and reaches adad only through the extension. Each call is posted as
 // {type: "call", id, method, args} and answered by {type: "result", id, result}; events come as
 // {type: "event", subId, message}. {type: "loaded"} first tells the panel a page started, so it
-// closes the streams of a page before it. The extension checks every call against its
+// closes the streams of a page before it; {type: "opened", taskId} names the task the user opened. The extension checks every call against its
 // allowlist. This is the only module that may name the webview's host API
 // (ui/src/boundary.test.ts).
 
@@ -75,5 +75,10 @@ export function createWebviewClient(host?: WebviewHost, target: EventTarget = wi
   const webview = host ?? acquire()!();
   webview.postMessage({ type: "loaded" });
   const api = createApi(webviewIpc(webview, target), crypto.randomUUID());
-  return createShellClient(() => api, "editor");
+  return {
+    ...createShellClient(() => api, "editor"),
+    taskOpened: (id) => {
+      if (/^[A-Za-z0-9_-]{1,128}$/.test(id)) webview.postMessage({ type: "opened", taskId: id });
+    },
+  };
 }

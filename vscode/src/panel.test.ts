@@ -132,6 +132,51 @@ describe("a panel's session", () => {
     expect(d.log).toEqual(["handle:subscribe", "drop:panel-1", "handle:unsubscribe:sold-1"]);
   });
 
+  it("tells the extension which task the page opened, and only by a well-formed id", async () => {
+    const d = sessionDispatcher();
+    const opened: string[] = [];
+    const session = createPanelSession({ dispatcher: d, caller, trusted: () => true, post: () => {}, opened: (id) => opened.push(id) });
+    for (const message of [{ type: "opened", taskId: "t1" }, { type: "opened", taskId: "../t" }, { type: "opened", taskId: 7 }, { type: "opened" }]) await session.receive(message);
+    expect(opened).toEqual(["t1"]);
+    expect(d.log).toEqual([]);
+  });
+
+  it("tells the extension of a start the page made once adad accepts it", async () => {
+    const started: string[] = [];
+    const refusing = { handle: async (): Promise<BridgeResult<unknown>> => ({ ok: false, error: { code: "stale_revision", status: 409, message: "changed" } }), drop() {}, close() {} };
+    const refused = createPanelSession({ dispatcher: refusing, caller, trusted: () => true, post: () => {}, started: (id) => started.push(id) });
+    await refused.receive({ type: "call", id: 1, method: "start", args: ["t1", 1, {}] });
+    expect(started).toEqual([]);
+    const accepting = { handle: async (): Promise<BridgeResult<unknown>> => ({ ok: true, value: { id: "t2" } }), drop() {}, close() {} };
+    const session = createPanelSession({ dispatcher: accepting, caller, trusted: () => true, post: () => {}, started: (id) => started.push(id) });
+    await session.receive({ type: "call", id: 1, method: "start", args: ["t2", 1, {}] });
+    await session.receive({ type: "call", id: 2, method: "ready", args: ["t3", 1] });
+    expect(started).toEqual(["t2"]);
+  });
+
+  it("follows a task the page refined or cancelled, and reads the followed task again after its other writes", async () => {
+    const started: string[] = [];
+    let changed = 0;
+    const accepting = { handle: async (): Promise<BridgeResult<unknown>> => ({ ok: true, value: {} }), drop() {}, close() {} };
+    const session = createPanelSession({ dispatcher: accepting, caller, trusted: () => true, post: () => {}, started: (id) => started.push(id), changed: () => changed++ });
+    await session.receive({ type: "call", id: 1, method: "refine", args: ["t4", 1, {}] });
+    await session.receive({ type: "call", id: 2, method: "cancel", args: ["t5", 1] });
+    expect(started).toEqual(["t4", "t5"]);
+    for (const [id, method] of [[3, "accept"], [4, "decide"], [5, "ready"]] as const) await session.receive({ type: "call", id, method, args: ["x"] });
+    await session.receive({ type: "call", id: 6, method: "listTasks", args: [] });
+    expect(changed).toBe(3);
+  });
+
+  it("follows nothing and reads nothing again after a write adad refused", async () => {
+    const started: string[] = [];
+    let changed = 0;
+    const refusing = { handle: async (): Promise<BridgeResult<unknown>> => ({ ok: false, error: { code: "stale_revision", status: 409, message: "changed" } }), drop() {}, close() {} };
+    const session = createPanelSession({ dispatcher: refusing, caller, trusted: () => true, post: () => {}, started: (id) => started.push(id), changed: () => changed++ });
+    for (const [id, method] of [[1, "refine"], [2, "cancel"], [3, "accept"], [4, "decide"]] as const) await session.receive({ type: "call", id, method, args: ["t1", 1, {}] });
+    expect(started).toEqual([]);
+    expect(changed).toBe(0);
+  });
+
   it("posts the answer of an open panel", async () => {
     const d = sessionDispatcher();
     const posted: unknown[] = [];

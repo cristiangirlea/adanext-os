@@ -27,7 +27,10 @@
   "contributes": {
     "commands": [
       { "command": "adanext.connect", "title": "Connect to adad", "category": "Ada" },
-      { "command": "adanext.open", "title": "Open", "category": "Ada" }
+      { "command": "adanext.open", "title": "Open", "category": "Ada" },
+      { "command": "adanext.startTask", "title": "Start a task", "category": "Ada" },
+      { "command": "adanext.cancelTask", "title": "Cancel a task", "category": "Ada" },
+      { "command": "adanext.followTask", "title": "Follow a task", "category": "Ada" }
     ],
     "configuration": {
       "title": "AdaNext OS",

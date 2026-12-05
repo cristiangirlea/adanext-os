@@ -5,7 +5,8 @@ import type { BridgeResult } from "../../ui/src/client/api";
 // the panel answers {type: "result", id, result} from the shared dispatcher, which refuses any
 // method off the editor's allowlist and checks the arguments. Anything without a usable id has
 // nowhere to be answered and is dropped. A page posts {type: "loaded"} when it starts: the
-// streams a page before it in the same panel opened are closed then.
+// streams a page before it in the same panel opened are closed then. {type: "opened", taskId}
+// names the task the user opened, which the status bar follows, as it does a start adad accepted.
 
 // In Restricted Mode the panel shows tasks and refuses import and anything that starts an engine
 // run (package.json's untrustedWorkspaces), before the dispatcher sees it: a start, a refine
@@ -52,7 +53,24 @@ export interface PanelSession {
 }
 
 // One panel's session with the dispatcher: post sends to the page.
-export function createPanelSession<C extends Caller>(options: { dispatcher: Pick<Dispatcher<C>, "handle" | "drop" | "close">; caller: C; trusted: () => boolean; post: (message: unknown) => void }): PanelSession {
+const taskId = /^[A-Za-z0-9_-]{1,128}$/;
+// The status bar follows a task the page starts, refines or cancels, and reads it again after the
+// page's other writes, which add no event to its attempt's stream.
+const followed = new Set(["start", "refine", "cancel"]);
+const writes = new Set(["ready", "accept", "decide", "addFinding"]);
+
+export function createPanelSession<C extends Caller>(options: {
+  dispatcher: Pick<Dispatcher<C>, "handle" | "drop" | "close">;
+  caller: C;
+  trusted: () => boolean;
+  post: (message: unknown) => void;
+  // The task the user opened or started in this panel.
+  opened?: (taskId: string) => void;
+  // A start, refine or cancel adad accepted, of this task.
+  started?: (taskId: string) => void;
+  // Another write adad accepted, which may have changed the followed task.
+  changed?: () => void;
+}): PanelSession {
   const handle = createPanelHandler(options.dispatcher, options.caller, options.trusted);
   let disposed = false;
   // Each page in the panel numbers its calls from 1: an answer goes only to the page that asked.
@@ -60,9 +78,14 @@ export function createPanelSession<C extends Caller>(options: { dispatcher: Pick
   return {
     async receive(message) {
       if (disposed) return;
-      if (record(message)?.type === "loaded") {
+      const m = record(message);
+      if (m?.type === "loaded") {
         page++;
         options.dispatcher.drop(options.caller.id);
+        return;
+      }
+      if (m?.type === "opened") {
+        if (typeof m.taskId === "string" && taskId.test(m.taskId)) options.opened?.(m.taskId);
         return;
       }
       const asked = page;
@@ -75,7 +98,13 @@ export function createPanelSession<C extends Caller>(options: { dispatcher: Pick
         if (answer.result.ok && c?.method === "subscribe" && Array.isArray(c.args)) void options.dispatcher.handle(options.caller, "unsubscribe", [c.args[0]]);
         return;
       }
-      if (!disposed) options.post(answer);
+      if (disposed) return;
+      const c = call(message);
+      if (answer.result.ok && c && Array.isArray(c.args)) {
+        if (followed.has(c.method as string) && typeof c.args[0] === "string") options.started?.(c.args[0]);
+        else if (writes.has(c.method as string)) options.changed?.();
+      }
+      options.post(answer);
     },
     dispose() {
       if (disposed) return;
