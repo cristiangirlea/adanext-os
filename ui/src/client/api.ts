@@ -647,6 +647,8 @@ export interface AdaClient {
   start(id: string, revision: number, policy: ExecutionPolicy): Promise<StartedTask>;
   cancel(id: string, revision: number): Promise<Task>;
   subscribeEvents(attemptId: string, onMessage: (message: StreamMessage) => void): () => void;
+  // The editor follows the task the user opened in its status bar; other shells leave it out.
+  taskOpened?(id: string): void;
   // What a stop would end; then the stop itself, with the count of other users' attempts the
   // owner confirmed. adad refuses it with stop_count_changed when that count moved.
   stopCounts(): Promise<StopCounts>;

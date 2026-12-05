@@ -99,6 +99,14 @@ describe("the webview adapter", () => {
     expect(got).toHaveLength(1);
   });
 
+  it("tells the extension which task the page opened, and nothing for a malformed id", () => {
+    const h = host();
+    const client = createWebviewClient(h.api, h.target);
+    client.taskOpened!("t1");
+    client.taskOpened!("not an id");
+    expect(h.posted).toEqual([{ type: "opened", taskId: "t1" }]);
+  });
+
   it("refuses the network channel's routes without posting them", async () => {
     const h = host();
     const client = createWebviewClient(h.api, h.target);

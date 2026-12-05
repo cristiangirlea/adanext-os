@@ -2,7 +2,9 @@ import os from "node:os";
 import * as vscode from "vscode";
 import { coordinatorConfig, coordinatorLocation, currentSID, endpoint, findOrStart, probeCoordinator } from "../../client-node/src/adad";
 import { connect, type Status } from "./connect";
+import { createWorkspaceActions, type WorkspaceActions } from "./actionsHost";
 import { createController, statusTexts, userValue } from "./controller";
+import { offersTestView } from "./panel";
 import { createPanels, type Panels } from "./panelHost";
 import { coordinatorBinary } from "./resolve";
 
@@ -13,6 +15,8 @@ export interface AdaExtension {
   statusText(): string;
   // The panel's test view; only in VS Code's test mode.
   panels?: Panels["test"];
+  // The quick picks and the status bar's task; only in VS Code's test mode.
+  workspace?: WorkspaceActions["test"];
 }
 
 export function activate(context: vscode.ExtensionContext): AdaExtension {
@@ -26,7 +30,8 @@ export function activate(context: vscode.ExtensionContext): AdaExtension {
   };
 
   const socket = async () => endpoint(coordinatorLocation(process.env, os.homedir()), process.platform, process.platform === "win32" ? await currentSID() : undefined);
-  const panels = createPanels(context, socket);
+  const workspace = createWorkspaceActions(context, socket, offersTestView(context.extensionMode, vscode.ExtensionMode.Test));
+  const panels = createPanels(context, socket, workspace);
   const controller = createController((report) => connect({
     socket,
     running: (socket) => probeCoordinator(socket),
@@ -46,7 +51,7 @@ export function activate(context: vscode.ExtensionContext): AdaExtension {
     }),
   );
   show(controller.status());
-  return { ready: controller.run(), status: controller.status, statusText: () => item.text, panels: panels.test };
+  return { ready: controller.run(), status: controller.status, statusText: () => item.text, panels: panels.test, workspace: workspace.test };
 }
 
 // adad keeps running when the editor closes; only the desktop's quit stops it.

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import * as vscode from "vscode";
 import { createDispatcher, editorMethods, type Caller } from "../../client-node/src/dispatcher";
 import { pageHtml } from "./page";
+import type { WorkspaceActions } from "./actionsHost";
 import { createPanelSession, offersTestView } from "./panel";
 
 // "Ada: Open": the shared UI in one webview panel. The page holds no token and has no network;
@@ -25,7 +26,7 @@ export interface Panels {
   test?: { open(probe: string): Promise<TestPanel> };
 }
 
-export function createPanels(context: vscode.ExtensionContext, socket: () => Promise<string>): Panels {
+export function createPanels(context: vscode.ExtensionContext, socket: () => Promise<string>, workspace: WorkspaceActions): Panels {
   const ui = vscode.Uri.joinPath(context.extensionUri, "dist", "ui");
   type Entry = { panel: vscode.WebviewPanel; test?: TestPanel };
   let current: Entry | undefined;
@@ -45,7 +46,7 @@ export function createPanels(context: vscode.ExtensionContext, socket: () => Pro
 
   const create = async (probe?: string): Promise<Entry> => {
     const index = await readFile(vscode.Uri.joinPath(ui, "index.html").fsPath, "utf8");
-    const dispatcher = createDispatcher<Caller>({ socketPath: await socket(), allow: editorMethods });
+    const dispatcher = createDispatcher<Caller>({ socketPath: await socket(), allow: editorMethods, chooseFolder: () => workspace.chooseFolder() });
     const panel = vscode.window.createWebviewPanel("adanext.ada", "Ada", vscode.ViewColumn.Active, {
       enableScripts: true,
       enableCommandUris: false,
@@ -60,7 +61,8 @@ export function createPanels(context: vscode.ExtensionContext, socket: () => Pro
       push: (subId, message) => void panel.webview.postMessage({ type: "event", subId, message }),
       alive: () => !disposed,
     };
-    const session = createPanelSession({ dispatcher, caller, trusted: () => vscode.workspace.isTrusted, post: (message) => void panel.webview.postMessage(message) });
+    const follow = (taskId: string) => void workspace.follower.follow(taskId);
+    const session = createPanelSession({ dispatcher, caller, trusted: () => vscode.workspace.isTrusted, post: (message) => void panel.webview.postMessage(message), opened: follow, started: follow, changed: () => void workspace.follower.refresh() });
     // The panel's own listeners go with it, not with the extension.
     const own: vscode.Disposable[] = [];
     const replies: Record<string, unknown>[] = [];
