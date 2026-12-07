@@ -136,6 +136,7 @@ fixtureTest("import, task, fake engine, checks, changes and accept through the w
       await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
     };
     const initial = await page.evaluate(() => window.innerWidth);
+    expect(initial, "a window wider than the narrowest width checked").toBeGreaterThan(920);
     if (initial === 1100) {
       // The default window, where the screen allows it, keeps the default split.
       const at = await columns();
