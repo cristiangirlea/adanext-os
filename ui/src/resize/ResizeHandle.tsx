@@ -34,13 +34,20 @@ function signs(side: Side): { x: number; y: number } {
 }
 
 export function ResizeHandle({ side, size, min, max, onResize, label, controls, step = 16 }: Props) {
-  const drag = useRef<{ x: number; y: number; size: Size; pointer: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; size: Size; kept: number; pointer: number } | null>(null);
   const { x, y } = signs(side);
   const corner = x !== 0 && y !== 0;
 
   const resize = (width: number, height: number) => {
     const next = { width: x ? clamp(width, min.width, max.width) : size.width, height: y ? clamp(height, min.height, max.height) : size.height };
     if (next.width !== size.width || next.height !== size.height) onResize(next);
+  };
+  // A narrow window can show the pane (the handle's parent) narrower than its size; a move that
+  // narrows it starts from what is shown, so the first step is seen, and one that widens it never
+  // lowers the size it keeps for a wider window.
+  const from = (target: HTMLElement): Size => {
+    const shown = x ? target.parentElement?.getBoundingClientRect().width : undefined;
+    return shown && shown > 0 && shown < size.width ? { width: Math.round(shown), height: size.height } : size;
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -51,7 +58,8 @@ export function ResizeHandle({ side, size, min, max, onResize, label, controls, 
       const [dx, dy] = move;
       if ((dx !== 0 && x === 0) || (dy !== 0 && y === 0)) return;
       e.preventDefault();
-      resize(size.width + dx * x, size.height + dy * y);
+      const grow = dx * x;
+      resize((grow < 0 ? from(e.currentTarget).width : size.width) + grow, size.height + dy * y);
     } else if (e.key === "Home") {
       e.preventDefault();
       resize(min.width, min.height);
@@ -66,13 +74,14 @@ export function ResizeHandle({ side, size, min, max, onResize, label, controls, 
     // No text selection while dragging; focus moves here so the keys work after a click.
     e.preventDefault();
     e.currentTarget.focus();
-    drag.current = { x: e.clientX, y: e.clientY, size, pointer: e.pointerId };
+    drag.current = { x: e.clientX, y: e.clientY, size: from(e.currentTarget), kept: size.width, pointer: e.pointerId };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const start = drag.current;
     if (!start || start.pointer !== e.pointerId) return;
-    resize(start.size.width + (e.clientX - start.x) * x, start.size.height + (e.clientY - start.y) * y);
+    const grow = (e.clientX - start.x) * x;
+    resize(grow < 0 ? start.size.width + grow : Math.max(start.size.width + grow, start.kept), start.size.height + (e.clientY - start.y) * y);
   };
   const end = (e: PointerEvent<HTMLDivElement>) => {
     if (drag.current?.pointer !== e.pointerId) return;

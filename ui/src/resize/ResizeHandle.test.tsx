@@ -134,6 +134,50 @@ describe("ResizeHandle", () => {
     fireEvent.pointerUp(handle(), { pointerId: 1 });
   });
 
+  // A narrow window holds the pane at 380 though its size is 500.
+  const heldAt = (width: number) => vi.spyOn(document.getElementById("pane")!, "getBoundingClientRect").mockReturnValue({ width, height: 200 } as DOMRect);
+
+  it.each([
+    ["e", "ArrowLeft", "ArrowRight", 1],
+    ["w", "ArrowRight", "ArrowLeft", -1],
+  ] as const)("narrows a %s pane held below its size from the width it is shown at, by key and by drag", (side, narrow, _widen, x) => {
+    render(<Pane side={side} start={{ width: 500, height: 200 }} />);
+    heldAt(380);
+    fireEvent.keyDown(handle(), { key: narrow });
+    expect(size()).toBe("370x200");
+    cleanup();
+    render(<Pane side={side} start={{ width: 500, height: 200 }} />);
+    heldAt(380);
+    fireEvent.pointerDown(handle(), { clientX: 100, clientY: 0, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(handle(), { clientX: 100 - 30 * x, clientY: 0, pointerId: 1 });
+    expect(size()).toBe("350x200");
+  });
+
+  it.each([
+    ["e", "ArrowRight", 1],
+    ["w", "ArrowLeft", -1],
+  ] as const)("never lowers the size of a %s pane held below it when widening", (side, widen, x) => {
+    render(<Pane side={side} start={{ width: 500, height: 200 }} />);
+    heldAt(380);
+    fireEvent.keyDown(handle(), { key: widen });
+    expect(size()).toBe("510x200");
+    fireEvent.pointerDown(handle(), { clientX: 100, clientY: 0, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(handle(), { clientX: 100 + 20 * x, clientY: 0, pointerId: 1 });
+    expect(size()).toBe("510x200");
+    // Past the size it keeps, the drag widens from there; back inside the shown width it narrows.
+    fireEvent.pointerMove(handle(), { clientX: 100 + 200 * x, clientY: 0, pointerId: 1 });
+    expect(size()).toBe("580x200");
+    fireEvent.pointerMove(handle(), { clientX: 100 - 40 * x, clientY: 0, pointerId: 1 });
+    expect(size()).toBe("340x200");
+  });
+
+  it("keeps its own size when the pane is shown at it or wider", () => {
+    render(<Pane side="e" />);
+    heldAt(900);
+    fireEvent.keyDown(handle(), { key: "ArrowLeft" });
+    expect(size()).toBe("290x200");
+  });
+
   it("ignores buttons other than the main one", () => {
     render(<Pane side="e" />);
     fireEvent.pointerDown(handle(), { clientX: 100, clientY: 0, button: 2, pointerId: 1 });
