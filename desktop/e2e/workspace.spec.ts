@@ -132,11 +132,13 @@ fixtureTest("import, task, fake engine, checks, changes and accept through the w
       event: (await page.locator("li[data-seq] .event-body").first().boundingBox())!.width,
     });
     const innerWidth = () => page.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth);
-    const sizeTo = async (width: number) => {
-      await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setContentSize(w, 720), width);
-      await expect.poll(innerWidth).toBe(width);
+    // Display scaling can round a content width by a pixel.
+    const sizeTo = async (width: number, height = 720) => {
+      await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [width, height]);
+      await expect.poll(async () => Math.abs((await innerWidth()) - width)).toBeLessThanOrEqual(1);
     };
     const initial = await innerWidth();
+    const [initialWidth, initialHeight] = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getContentSize());
     expect(initial, "a window wider than the narrowest width checked").toBeGreaterThan(920);
     if (initial === 1100) {
       // The default window, where the screen allows it, keeps the default split.
@@ -151,7 +153,7 @@ fixtureTest("import, task, fake engine, checks, changes and accept through the w
       expect.soft(at.work, `the work area at ${width}px`).toBeGreaterThanOrEqual(320);
       expect.soft(at.event, `an event's text at ${width}px`).toBeGreaterThan(200);
     }
-    await sizeTo(initial);
+    await sizeTo(initialWidth!, initialHeight!);
     // The project's links are two separate words, in reading order.
     const projectNew = (await page.getByRole("button", { name: /^New task in / }).first().boundingBox())!;
     const projectSettings = (await page.getByRole("button", { name: /^Settings for / }).first().boundingBox())!;
