@@ -12,8 +12,9 @@ are in `docs/backlog.md`.
 | M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | #83: online-only metadata is read through the cloud filter (tests, 2026-12-04) |
 | M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's Ubuntu demonstration (#124, open; owner action 13); Windows recorded 2026-12-01. The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
-| M4c Editor integration | verified | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 (#195), M4c.2 (#199), M4c.3 (#201), M4c.4 (#204) and M4c.5 (#206) merged, the last as #207; verified on `main` at `1d279e8` (2026-12-07), both CI jobs green once #211 fixed the Windows job, evidence below | #92, the JetBrains plugin |
+| M4c Editor integration | verified | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 (#195), M4c.2 (#199), M4c.3 (#201), M4c.4 (#204) and M4c.5 (#206) merged, the last as #207; verified on `main` at `1d279e8` (2026-12-07), both CI jobs green once #211 fixed the Windows job, evidence below | M4e, the JetBrains plugin |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
+| M4e Editor integration, JetBrains | not started | Five slices in `docs/backlog.md` (decisions log, 2026-12-07, #92) | M4e.1 the Kotlin client and its build |
 | M5 VMware execution | not started | | Packer and VM storage location, see below |
 | M6 Resume intelligence | not started | The citation support check in `docs/backlog.md` (#133; #131 open) | |
 | M7 Review and integration | not started | The export's secret scan in `docs/backlog.md` (#130, decisions log, 2026-11-06) | |
@@ -2740,6 +2741,76 @@ and host scenarios. This covers M4c.1 to M4c.5 as their evidence sections above 
   a notice as a link and a file name is the agent's text. The palette is the only way in for now;
   the panel's review is unchanged. Reason: the backlog's M4c.5, with the editor showing only what
   `adad` serves.
+- **2026-12-07, M4e: the JetBrains plugin in five slices (#92).**
+
+  M4e is `docs/backlog.md`'s five slices:
+  - M4e.1, the Kotlin client and its build;
+  - M4e.2, the plugin and `adad`;
+  - M4e.3, the tool window and the page;
+  - M4e.4, project actions;
+  - M4e.5, changes in the IDE's diff view.
+
+  The decision of 2026-10-18 put JetBrains after the VS Code extension. M4c is verified (above), so
+  the JetBrains half starts now as a milestone of its own. It does not wait for M4d, whose server
+  reach stays an editor slice after M4d for both IDEs. This entry settles the points the 2026-10-18
+  entry and #92 left open.
+  - **A Kotlin client, held to one contract with the Node one.** An IntelliJ-based IDE gives a
+    plugin no Node runtime it can count on, so the plugin cannot run `client-node/`. Its client is a
+    Kotlin port of what the editor uses: the location, the endpoint, the token checks, the
+    `ADANEXT1` handshake, the calls, the event stream and the dispatcher.
+    - A loopback TCP bridge to `adad` is ruled out: it would serve the owner's calls to any local
+      process without the handshake, which is what M4c.2 closed.
+    - `clients/editor-contract.json` holds the editor's methods and ordered scenarios from named
+      callers. Each step gives either its local answer (a refusal, a chosen folder's handle) or the
+      full request it becomes, headers included. Both clients' tests run it, so they cannot drift
+      apart unseen.
+    - The allowlist is M4c's, unchanged. Each project window is its own caller, so one project's
+      folder handles, streams and trust never serve another.
+  - **Finding `adad`.** The rule is M4c's: a running `adad` at the user's endpoint first; then the
+    binary that the user's own setting names, or `ADANEXT_ADAD`; no fallback beside the IDE.
+    - Only a drive path on Windows, and an absolute path elsewhere, counts. A set value that does
+      not count is "not found", never a reason to try the next (M4c.2).
+    - Only absence permits a launch: a failed handshake is reported, never followed by a start.
+    - The setting is application-level, so a project cannot set it, and it is never synced
+      (`RoamingType.DISABLED`), so a path from another machine never arrives.
+    - `adad` starts in its state directory and is never stopped by the plugin.
+  - **Local only.** The plugin neither probes nor starts anything in a remote development backend
+    or its thin client. It offers no root that is virtual or under a UNC or WSL path, and in a
+    project the IDE has not trusted it refuses import and start, as VS Code's Restricted Mode does.
+    A mapped network drive is a drive path: it is offered as in the desktop and VS Code, and `adad`'s
+    own rules for an imported folder apply. M4e does not add a volume check that the other clients
+    lack.
+  - **The page.** The shared UI runs in the IDE's embedded browser (JCEF) on the `"editor"`
+    channel, with M4c.3's message protocol, page lifecycle and policy, and holds no token.
+    - The plugin serves the bundled UI at one `https` origin, a secure context, and refuses every
+      other load itself, so the page has no network even if its policy failed. It also refuses
+      navigation away from the page, pop-ups and external links.
+    - It takes bridge messages only from the top-level document it loaded.
+    - Where the embedded browser is unavailable, the tool window says so and the actions still
+      work.
+  - **Tests and packaging.** The client is tested with plain JVM tests against a real `adad` and
+    the fake engine, built by `scripts/test-jetbrains.sh` as `scripts/test-vscode.sh` builds them.
+    The plugin is tested in a real IDE with JetBrains' Starter and Driver framework, which does not
+    run headless, so the runs are under Xvfb on Linux CI.
+    - The verified target is the pinned IDE; `since-build` is a minimum, as `engines.vscode` is,
+      and M4e claims no IDE its tests did not run.
+    - The Gradle wrapper and every dependency are checksum-verified, as the npm lockfiles are, and
+      the JDK is pinned by distribution and version.
+    - M4e builds a local plugin `.zip`, checked by the Plugin Verifier against the pinned IDE.
+    - Publishing to the JetBrains Marketplace needs a vendor account, so it is a release step for
+      later, not part of M4e.
+  - **Windows before a merge.** Pull requests run on Ubuntu only, so every M4e slice also runs on
+    `windows-latest` before it merges. The run comes from a throwaway `diag/<slice>` branch that
+    adds its own on-push workflow, and is never merged. That way a Windows-only failure shows
+    before the merge, not on `main` (#209).
+  - **Risk first.** M4e.1 carries the JVM's side of the Windows named pipe: synchronous handles,
+    one request per connection, and an event stream beside calls. M4e.2 carries the Starter runs
+    on CI. If JCEF does not render under Xvfb, M4e.3 stops and reports rather than dropping the
+    panel's tests.
+
+  Reason: the IDE gets the editor's methods and nothing more, through a client that is checked
+  against the same cases as the Node one. Nothing a project or a synced setting holds can choose
+  what the plugin starts.
 
 ## Owner actions pending
 
