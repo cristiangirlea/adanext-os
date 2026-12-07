@@ -796,9 +796,11 @@ The verified target is the IntelliJ Platform version M4e.2 pins. The plugin depe
 than the pinned IDE its tests run.
 
 Pull requests run on Ubuntu only, so every slice also runs on `windows-latest` before it merges,
-as #211 did. A throwaway `diag/<slice>` branch carries the slice's head plus a workflow of its own
-(`on: push` to that branch, `runs-on: windows-latest`, running `scripts/check.sh`), is never
-merged, and the pull request names the run and the revision it tested.
+as #211 did. A throwaway `diag/<slice>` branch carries the slice's head plus a workflow of its own:
+a copy of `ci.yml`'s check job, its pinned setup steps included (Go, Node and, from M4e.1, the
+JDK), started by `on: push` to that branch with `runs-on: windows-latest`. The copy runs its steps
+without `ci.yml`'s `changes` gate, which would otherwise skip every step and still show green. It
+is never merged, and the pull request names the run and the revision it tested.
 
 The IDE gives a plugin no Node runtime to count on, so the plugin's client is Kotlin, written to
 the same contract as `client-node/`. One file of cases, `clients/editor-contract.json`, holds:
@@ -809,7 +811,10 @@ the same contract as `client-node/`. One file of cases, `clients/editor-contract
   gives without `adad`, as `chooseFolder`'s handle or `unsubscribe`'s), or the full request it
   becomes: method, path and query, body, and the revision and idempotency headers.
 
-A step can also give the answer `adad` sends and what the caller then gets. `client-node`'s tests
+A step can also give the answer `adad` sends and what the caller then gets, and, for
+`chooseFolder`, what the shell's picker returns. Values the dispatcher generates (a folder handle,
+an idempotency key) are matched by pattern and bound by name, so a later step can use the handle an
+earlier one got, and a retried write must send the key it sent before. `client-node`'s tests
 and the plugin's tests both run every scenario in it, so a change to one client that the other
 lacks fails a test.
 
@@ -844,7 +849,7 @@ lacks fails a test.
     wrapper jar checked in CI;
   - Kotlin and every plugin and library, exactly;
   - Gradle's dependency verification (`gradle/verification-metadata.xml`, SHA-256) turned on;
-  - the JDK named by distribution and exact version, from a pinned `actions/setup-java` in CI,
+  - JDK 21, the IntelliJ Platform's, named by distribution and exact version, from a pinned `actions/setup-java` in CI,
     with Gradle's toolchain download off and its workers capped at two.
 
   Wiring:

@@ -2795,13 +2795,14 @@ and host scenarios. This covers M4c.1 to M4c.5 as their evidence sections above 
     - The verified target is the pinned IDE; `since-build` is a minimum, as `engines.vscode` is,
       and M4e claims no IDE its tests did not run.
     - The Gradle wrapper and every dependency are checksum-verified, as the npm lockfiles are, and
-      the JDK is pinned by distribution and version.
+      JDK 21 is pinned by distribution and version.
     - M4e builds a local plugin `.zip`, checked by the Plugin Verifier against the pinned IDE.
     - Publishing to the JetBrains Marketplace needs a vendor account, so it is a release step for
       later, not part of M4e.
   - **Windows before a merge.** Pull requests run on Ubuntu only, so every M4e slice also runs on
     `windows-latest` before it merges. The run comes from a throwaway `diag/<slice>` branch that
-    adds its own on-push workflow, and is never merged. That way a Windows-only failure shows
+    adds its own on-push workflow, a copy of CI's check job with its pinned setup steps, and is
+    never merged. That way a Windows-only failure shows
     before the merge, not on `main` (#209).
   - **Risk first.** M4e.1 carries the JVM's side of the Windows named pipe: synchronous handles,
     one request per connection, and an event stream beside calls. M4e.2 carries the Starter runs
