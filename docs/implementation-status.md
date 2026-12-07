@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated 2026-11-23. Statuses: not started, in progress, implemented (code merged), verified
+Updated 2026-12-07. Statuses: not started, in progress, implemented (code merged), verified
 (evidence below names the revision, commands and results). The plan is `docs/plan.md`; the slices
 are in `docs/backlog.md`.
 
@@ -12,7 +12,7 @@ are in `docs/backlog.md`.
 | M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | #83: online-only metadata is read through the cloud filter (tests, 2026-12-04) |
 | M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's Ubuntu demonstration (#124, open; owner action 13); Windows recorded 2026-12-01. The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
-| M4c Editor integration | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 implemented (#195), M4c.2 implemented (#199), M4c.3 implemented (#201), M4c.4 implemented (#204), M4c.5 implemented (#206), evidence below; #92 open | M4c verified on CI, then #92 |
+| M4c Editor integration | verified | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 (#195), M4c.2 (#199), M4c.3 (#201), M4c.4 (#204) and M4c.5 (#206) merged, the last as #207; verified on `main` at `1d279e8` (2026-12-07), both CI jobs green once #211 fixed the Windows job, evidence below | #92, the JetBrains plugin |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
 | M5 VMware execution | not started | | Packer and VM storage location, see below |
 | M6 Resume intelligence | not started | The citation support check in `docs/backlog.md` (#133; #131 open) | |
@@ -749,6 +749,23 @@ scheme that reads Ada's clone through `adad`, never the checkout (decisions log,
   (`vscode/src/changes.test.ts`); the base read's 400 for another or a repeated `at`
   (`internal/api/review_test.go`).
 - Not yet run: the Linux host run under xvfb and the windows-latest job on `main`.
+
+### M4c verified on CI (2026-12-07)
+
+Verified. `main` at `1d279e8` (#211 merged on top of M4c.5's #207 and the changelog #208) passed
+`bash scripts/check.sh` on both of CI's jobs, run 47862877486: on `ubuntu-latest` every step,
+`go test -race` among them, the desktop end-to-end tests (13 passed), the `.vsix` packed (22
+files), and the extension host under xvfb with all its scenarios (panel, workspace actions, the
+diff view); on `windows-latest` every step but `-race` (no cgo there), the same end-to-end tests
+and host scenarios. This covers M4c.1 to M4c.5 as their evidence sections above describe them.
+
+- `main`'s Windows job had failed since #191 (2026-12-03) on a desktop layout check, not on M4c's
+  code: the runner's screen holds the window below its default 1100px, and the middle column shrank
+  to a sliver. #211 (#209) fixed the layout and was proven on `windows-latest` before it merged.
+- One extension host run on the owner's PC failed its workspace scenario once and passed on a
+  rerun ("the palette started null"); open as #210.
+- Not covered: the extension has run only in VS Code's test host against the fake engine, never in
+  a user's own VS Code with a real engine run.
 
 ## Decisions log
 
