@@ -122,22 +122,34 @@ fixtureTest("import, task, fake engine, checks, changes and accept through the w
     const acceptBox = await accept.boundingBox();
     expect.soft(Math.abs(add!.height - acceptBox!.height)).toBeLessThanOrEqual(2);
     expect.soft((await page.locator("li[data-seq] .event-body").first().boundingBox())!.width).toBeGreaterThan(200);
-    // A narrower window, as a smaller screen gives, takes the room from the side columns: the
-    // middle keeps its minimum down to the breakpoint where the columns stack.
-    const middleAt = async (width: number) => {
+    // A narrower window, as a smaller screen gives, takes the room from the side columns down to
+    // their resize minimums: the middle keeps its own down to the breakpoint where they stack. A
+    // screen can hold the window below its default size, so only narrower widths are asked for.
+    const columns = async () => ({
+      tasks: (await page.locator(".tasks-pane").boundingBox())!.width,
+      middle: (await page.locator(".detail").boundingBox())!.width,
+      work: (await page.locator(".work-pane").boundingBox())!.width,
+      event: (await page.locator("li[data-seq] .event-body").first().boundingBox())!.width,
+    });
+    const sizeTo = async (width: number) => {
       await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setContentSize(w, 720), width);
       await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
-      return {
-        detail: (await page.locator(".detail").boundingBox())!.width,
-        event: (await page.locator("li[data-seq] .event-body").first().boundingBox())!.width,
-      };
     };
-    for (const width of [1000, 920]) {
-      const at = await middleAt(width);
-      expect.soft(at.detail, `the middle column at ${width}px`).toBeGreaterThanOrEqual(280);
+    const initial = await page.evaluate(() => window.innerWidth);
+    if (initial === 1100) {
+      // The default window, where the screen allows it, keeps the default split.
+      const at = await columns();
+      expect.soft([at.tasks, at.middle, at.work].map(Math.round)).toEqual([300, 280, 520]);
+    }
+    for (const width of [960, 920].filter((w) => w < initial)) {
+      await sizeTo(width);
+      const at = await columns();
+      expect.soft(at.tasks, `the task list at ${width}px`).toBeGreaterThanOrEqual(220);
+      expect.soft(at.middle, `the middle column at ${width}px`).toBeGreaterThanOrEqual(280);
+      expect.soft(at.work, `the work area at ${width}px`).toBeGreaterThanOrEqual(320);
       expect.soft(at.event, `an event's text at ${width}px`).toBeGreaterThan(200);
     }
-    await middleAt(1100);
+    await sizeTo(initial);
     // The project's links are two separate words, in reading order.
     const projectNew = (await page.getByRole("button", { name: /^New task in / }).first().boundingBox())!;
     const projectSettings = (await page.getByRole("button", { name: /^Settings for / }).first().boundingBox())!;
