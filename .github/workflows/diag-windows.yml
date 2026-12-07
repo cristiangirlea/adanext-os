@@ -1,0 +1,43 @@
+name: diag windows
+
+# A throwaway branch's own run on windows-latest, before the fix's pull request merges; never merged.
+on:
+  push:
+    branches: [diag/windows-layout]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    env:
+      GOFLAGS: -p=4
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: desktop/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            client-node/package-lock.json
+            desktop/package-lock.json
+            ui/package-lock.json
+            vscode/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: vscode/.vscode-test
+          key: vscode-test-${{ runner.os }}-1.146.0
+      - name: Playwright Chromium
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install chromium
+      - name: everything scripts/check.sh runs
+        run: bash scripts/check.sh
