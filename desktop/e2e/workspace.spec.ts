@@ -131,11 +131,12 @@ fixtureTest("import, task, fake engine, checks, changes and accept through the w
       work: (await page.locator(".work-pane").boundingBox())!.width,
       event: (await page.locator("li[data-seq] .event-body").first().boundingBox())!.width,
     });
+    const innerWidth = () => page.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth);
     const sizeTo = async (width: number) => {
       await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setContentSize(w, 720), width);
-      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+      await expect.poll(innerWidth).toBe(width);
     };
-    const initial = await page.evaluate(() => window.innerWidth);
+    const initial = await innerWidth();
     expect(initial, "a window wider than the narrowest width checked").toBeGreaterThan(920);
     if (initial === 1100) {
       // The default window, where the screen allows it, keeps the default split.
