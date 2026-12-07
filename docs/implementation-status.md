@@ -12,7 +12,7 @@ are in `docs/backlog.md`.
 | M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | #83: online-only metadata is read through the cloud filter (tests, 2026-12-04) |
 | M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's Ubuntu demonstration (#124, open; owner action 13); Windows recorded 2026-12-01. The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
-| M4c Editor integration | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 implemented (#195), M4c.2 implemented (#199), M4c.3 implemented (#201), M4c.4 implemented (#204), evidence below; #92 open | M4c.5 next |
+| M4c Editor integration | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 implemented (#195), M4c.2 implemented (#199), M4c.3 implemented (#201), M4c.4 implemented (#204), M4c.5 implemented (#206), evidence below; #92 open | M4c verified on CI, then #92 |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
 | M5 VMware execution | not started | | Packer and VM storage location, see below |
 | M6 Resume intelligence | not started | The citation support check in `docs/backlog.md` (#133; #131 open) | |
@@ -722,6 +722,32 @@ attempt's events and every few seconds while it is active; it opens the panel (d
   palette's start (`panel.test.ts`, `workspace.test.ts`; the host runs with workspace trust off).
   The follower's re-reads (events, reconnection, the poll, a burst costing one read) and the panel
   session's `opened`, `started` and `changed` are covered by `follow.test.ts` and `panel.test.ts`.
+- Not yet run: the Linux host run under xvfb and the windows-latest job on `main`.
+
+### M4c.5 changes in the editor's diff view (2026-12-05, #206)
+
+Implemented, not yet verified on CI. `adad` reads a task's file at the newest changed attempt's
+imported-changes commit (`/files?path=&at=base`), and "Ada: Show a task's changes" opens the task in
+VS Code's multi-file diff view, both sides served by a read-only file system on the `ada-changes`
+scheme that reads Ada's clone through `adad`, never the checkout (decisions log, 2026-12-05, M4c.5).
+
+- `bash scripts/check.sh` on Windows (the branch's tree at `53802b5`, `main` at `d23f813`), run
+  with `GOFLAGS=-p=2`: all checks passed; ui 392 tests, client-node 49 passed and 4 skipped
+  (POSIX-only), desktop 64, desktop end-to-end 13, vscode 76, the `.vsix` packed (22 files), and
+  the extension host (VS Code 1.146.0) passed its scenarios. In the diff view's, against the real
+  `adad` and the test engine: a task imported from the test workspace and run readonly opens in
+  the diff view as four entries (an edit, a rename, an addition and a deletion, the last two
+  against an empty side) under the tab `Ada: the changes of "…" (4 files)`; the file over the
+  1 MiB read limit and the binary file are named, not opened; each side read through VS Code holds
+  the committed base bytes or the agent's bytes; a write through VS Code and the provider's own
+  `writeFile`, `delete`, `rename` and `createDirectory` are refused (`NoPermissions`); the
+  checkout's files, HEAD and status hash the same before and after. `go test -race` did not run
+  (no cgo).
+- Not in the host, by unit tests only: a symbolic link, a submodule and a non-UTF-8 name named
+  rather than opened, a read answering another commit refused, overlapping reads sharing one
+  request, four reads at a time, and plain-text names in notices and errors
+  (`vscode/src/changes.test.ts`); the base read's 400 for another or a repeated `at`
+  (`internal/api/review_test.go`).
 - Not yet run: the Linux host run under xvfb and the windows-latest job on `main`.
 
 ## Decisions log
@@ -2674,6 +2700,29 @@ attempt's events and every few seconds while it is active; it opens the panel (d
   one preselected; a workspace with none is refused with a
   message and no pick. Reason: the palette offers what the panel offers, with no new way for a
   path or a mode to enter.
+
+- **2026-12-05, M4c.5: the base read and what the diff view opens (#206).** `GET
+  /v1/tasks/{id}/files` takes `at=base` and no other value: it reads the path at the newest
+  changed attempt's imported-changes commit, the `base` the changes route diffs from, through the
+  same membership check, limits and handler as the read at the agent-changes commit; any other
+  `at`, or `at` given twice, is a 400 before the clone is read. The dispatcher's `files` takes a
+  third argument, `"base"`, and nothing else. "Ada: Show a task's changes" offers the tasks whose
+  attempt has an agent-changes commit, the followed one preselected, and opens VS Code's own
+  multi-file diff view (`vscode.changes`), one entry per file: an edit between its two sides, a
+  rename between its old and new paths, an added or deleted file against an empty side. Both sides
+  come from a read-only file system on its own scheme, `ada-changes`, registered with `isReadonly`
+  and refusing every write itself; a side's URI names the task, the side, the commit and the path,
+  and a read that answers another commit (the task moved on, by a refine) is refused, so a diff
+  never mixes two attempts. Every side is read before the view opens (four files at a time, under
+  a progress notice), so a file over the files route's 1 MiB read limit is named, not opened; so
+  are a file git marks binary, a symbolic link or submodule (their content is a target or a
+  commit, not a file's bytes) and a path that is not UTF-8 (the route takes a UTF-8 path). What a
+  commit gave is kept, up to 64 MiB, since a commit never changes, and two reads of one side at
+  once share one request. A notice names a file or the task as plain text: a control or format
+  character shows as `<U+XXXX>`, and `](` is broken apart, since VS Code renders `[text](link)` in
+  a notice as a link and a file name is the agent's text. The palette is the only way in for now;
+  the panel's review is unchanged. Reason: the backlog's M4c.5, with the editor showing only what
+  `adad` serves.
 
 ## Owner actions pending
 

@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import type { StreamMessage } from "../../ui/src/client/api";
 import { createDispatcher, editorMethods, type Caller, type Dispatcher } from "../../client-node/src/dispatcher";
+import { createContents, showChanges, type ChangesActions } from "./changes";
+import { openChanges, registerChanges, withProgress } from "./changesHost";
 import { createFollower, type Follower } from "./follow";
 import { cancelTask, chooseWorkspaceFolder, followTask, startTask, type Actions, type Pick } from "./workspace";
 
-// The workspace actions in VS Code: the quick picks, the status bar's task, and the palette's
-// commands, which reach adad through a dispatcher of the extension's own with the editor's
+// The workspace actions in VS Code: the quick picks, the status bar's task, the palette's
+// commands and a task's changes in the diff view, which reach adad through a dispatcher of the extension's own with the editor's
 // allowlist, as the panel's calls do.
 
 // What the test host sees of a quick pick as it opens; only offered in VS Code's test mode.
@@ -121,10 +123,14 @@ export function createWorkspaceActions(context: vscode.ExtensionContext, socket:
     follow: (taskId) => void follower.follow(taskId),
     confirm: async (message, button) => (await vscode.window.showWarningMessage(message, { modal: true }, button)) === button,
   };
+  const contents = createContents(call);
+  const changes: ChangesActions = { call, contents, pick, info: actions.info, error: actions.error, followed: () => follower.followed(), open: openChanges, progress: withProgress };
   context.subscriptions.push(
+    registerChanges(contents),
     vscode.commands.registerCommand("adanext.startTask", () => startTask(actions)),
     vscode.commands.registerCommand("adanext.cancelTask", () => cancelTask(actions)),
     vscode.commands.registerCommand("adanext.followTask", () => followTask(actions)),
+    vscode.commands.registerCommand("adanext.showChanges", () => showChanges(changes)),
   );
 
   const result: WorkspaceActions = {

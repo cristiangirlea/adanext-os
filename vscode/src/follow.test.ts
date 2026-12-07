@@ -148,6 +148,17 @@ describe("following a task", () => {
     expect(h.reads()).toBe(3);
   });
 
+  it("names the task it follows, and none before the first or after it is disposed", async () => {
+    const h = harness();
+    expect(h.follower.followed()).toBeUndefined();
+    h.states.push(task("accepted"), task("accepted"));
+    await h.follower.follow("t1");
+    await h.follower.follow("t2");
+    expect(h.follower.followed()).toBe("t2");
+    h.follower.dispose();
+    expect(h.follower.followed()).toBeUndefined();
+  });
+
   it("reads the followed task again when asked, and nothing when none is followed", async () => {
     const h = harness();
     await h.follower.refresh();

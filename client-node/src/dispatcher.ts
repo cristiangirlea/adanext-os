@@ -455,8 +455,9 @@ export function createDispatcher<C extends Caller>(options: DispatcherOptions<C>
           if (args.length !== 1 || !isId(args[0])) return bad();
           return forward({ method: "GET", path: `/v1/tasks/${args[0]}/${method}`, limit: changesLimit });
         case "files":
-          if (args.length !== 2 || !isId(args[0]) || !isCommitPath(args[1])) return bad();
-          return forward({ method: "GET", path: `/v1/tasks/${args[0]}/files?path=${encodeURIComponent(args[1])}`, limit: filesLimit });
+          // A third argument, "base", reads the path at the imported-changes commit the changes diff from.
+          if (args.length < 2 || args.length > 3 || !isId(args[0]) || !isCommitPath(args[1]) || (args.length === 3 && args[2] !== "base")) return bad();
+          return forward({ method: "GET", path: `/v1/tasks/${args[0]}/files?path=${encodeURIComponent(args[1])}${args.length === 3 ? "&at=base" : ""}`, limit: filesLimit });
         case "checkLog":
           if (args.length !== 2 || !isId(args[0]) || !isId(args[1])) return bad();
           return forwardText(`/v1/tasks/${args[0]}/checks/${args[1]}/log`);

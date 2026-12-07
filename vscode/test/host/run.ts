@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { promisify } from "node:util";
 import path from "node:path";
@@ -13,22 +13,31 @@ import { call, coordinatorLocation, currentSID, endpoint, endpointPresent, probe
 const version = "1.146.0";
 const root = path.resolve(__dirname, "..");
 const bin = process.env.ADANEXT_E2E_BIN;
-if (!bin) throw new Error("ADANEXT_E2E_BIN names the directory of the test builds of adad and fakeengine");
+if (!bin) throw new Error("ADANEXT_E2E_BIN names the directory of the test builds of adad, fakeengine and editengine");
 const exe = (name: string) => path.join(bin, process.platform === "win32" ? `${name}.exe` : name);
 
 async function main(): Promise<void> {
   const work = await mkdtemp(path.join(os.tmpdir(), "ada-vscode-"));
   const state = path.join(work, "state");
   const name = `vscode-${randomUUID().slice(0, 8)}`;
-  const hash = createHash("sha256").update(await readFile(exe("fakeengine"))).digest("hex");
-  const env = { ADANEXT_STATE_DIR: state, ADANEXT_NAME: name, ADANEXT_ENGINE: exe("fakeengine"), ADANEXT_ENGINE_SHA256: hash, ADANEXT_ADAD: "" };
+  // The engine: editengine in front of the fake engine, so a task has changes for the diff view.
+  const engine = path.join(work, path.basename(exe("editengine")));
+  await copyFile(exe("editengine"), engine);
+  await writeFile(engine + ".json", JSON.stringify({ Engine: exe("fakeengine") }));
+  const hash = createHash("sha256").update(await readFile(engine)).digest("hex");
+  const env = { ADANEXT_STATE_DIR: state, ADANEXT_NAME: name, ADANEXT_ENGINE: engine, ADANEXT_ENGINE_SHA256: hash, ADANEXT_ADAD: "" };
   const socket = endpoint(coordinatorLocation(env, os.homedir()), process.platform, process.platform === "win32" ? await currentSID() : undefined);
   // The workspace names the real adad: a repository must never choose what the extension starts.
   const workspace = path.join(work, "workspace");
   await mkdir(path.join(workspace, ".vscode"), { recursive: true });
   await writeFile(path.join(workspace, ".vscode", "settings.json"), JSON.stringify({ "adanext.coordinatorPath": exe("adad") }));
-  // A repository, so the panel can import it.
-  const git = (...args: string[]) => promisify(execFile)("git", ["-c", "user.name=Ada test", "-c", "user.email=ada@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: workspace });
+  // A repository, so the panel can import it, holding the files the diff view's task changes
+  // (desktop/e2e/editengine), committed byte for byte.
+  await mkdir(path.join(workspace, "src"), { recursive: true });
+  await writeFile(path.join(workspace, "src", "edit.txt"), "one\n");
+  await writeFile(path.join(workspace, "src", "old-name.txt"), "the first line\nthe second line\nthe third line\nthe fourth line\nthe fifth line\nthe sixth line\n");
+  await writeFile(path.join(workspace, "src", "remove.txt"), "removed by the agent\n");
+  const git = (...args: string[]) => promisify(execFile)("git", ["-c", "user.name=Ada test", "-c", "user.email=ada@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: workspace });
   await git("init", "-q", "-b", "main");
   await git("add", ".");
   await git("commit", "-q", "-m", "workspace");
