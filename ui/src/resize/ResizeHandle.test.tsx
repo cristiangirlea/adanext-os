@@ -134,6 +134,25 @@ describe("ResizeHandle", () => {
     fireEvent.pointerUp(handle(), { pointerId: 1 });
   });
 
+  it("starts from the width the pane is shown at when a narrow window holds it below its size", () => {
+    render(<Pane side="e" start={{ width: 500, height: 200 }} />);
+    const shown = vi.spyOn(document.getElementById("pane")!, "getBoundingClientRect").mockReturnValue({ width: 380, height: 200 } as DOMRect);
+    fireEvent.keyDown(handle(), { key: "ArrowLeft" });
+    expect(size()).toBe("370x200");
+    shown.mockReturnValue({ width: 370, height: 200 } as DOMRect);
+    fireEvent.keyDown(handle(), { key: "ArrowRight" });
+    expect(size()).toBe("380x200");
+    // A drag starts there too; a pane shown wider than its size (never by the layout) changes nothing.
+    shown.mockReturnValue({ width: 300, height: 200 } as DOMRect);
+    fireEvent.pointerDown(handle(), { clientX: 100, clientY: 0, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(handle(), { clientX: 120, clientY: 0, pointerId: 1 });
+    expect(size()).toBe("320x200");
+    fireEvent.pointerUp(handle(), { pointerId: 1 });
+    shown.mockReturnValue({ width: 900, height: 200 } as DOMRect);
+    fireEvent.keyDown(handle(), { key: "ArrowRight" });
+    expect(size()).toBe("330x200");
+  });
+
   it("ignores buttons other than the main one", () => {
     render(<Pane side="e" />);
     fireEvent.pointerDown(handle(), { clientX: 100, clientY: 0, button: 2, pointerId: 1 });

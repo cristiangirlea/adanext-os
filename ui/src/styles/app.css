@@ -1,8 +1,13 @@
 /* The workspace layout (plan section 3): navigation, the selected task, the work area, and the
-   status bar along the bottom. Pane widths come from the resize handles as custom properties. */
+   status bar along the bottom. Pane widths come from the resize handles as custom properties.
+   In a narrow window the side panes give way, down to their resize minimums, before the middle
+   goes below a readable width. */
 .ada {
   display: grid;
-  grid-template-columns: var(--tasks-width, 300px) minmax(0, 1fr) var(--work-width, 520px);
+  grid-template-columns:
+    minmax(var(--tasks-min, 220px), var(--tasks-width, 300px))
+    minmax(17.5rem, 1fr)
+    minmax(var(--work-min, 320px), var(--work-width, 520px));
   grid-template-rows: minmax(0, 1fr) auto;
   height: 100%;
 }

@@ -42,6 +42,12 @@ export function ResizeHandle({ side, size, min, max, onResize, label, controls, 
     const next = { width: x ? clamp(width, min.width, max.width) : size.width, height: y ? clamp(height, min.height, max.height) : size.height };
     if (next.width !== size.width || next.height !== size.height) onResize(next);
   };
+  // A narrow window can show the pane (the handle's parent) narrower than its size; a move starts
+  // from what is shown, so the first step is seen.
+  const from = (target: HTMLElement): Size => {
+    const shown = x ? target.parentElement?.getBoundingClientRect().width : undefined;
+    return shown && shown > 0 && shown < size.width ? { width: Math.round(shown), height: size.height } : size;
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const by = e.shiftKey ? step * 4 : step;
@@ -51,7 +57,8 @@ export function ResizeHandle({ side, size, min, max, onResize, label, controls, 
       const [dx, dy] = move;
       if ((dx !== 0 && x === 0) || (dy !== 0 && y === 0)) return;
       e.preventDefault();
-      resize(size.width + dx * x, size.height + dy * y);
+      const start = from(e.currentTarget);
+      resize(start.width + dx * x, start.height + dy * y);
     } else if (e.key === "Home") {
       e.preventDefault();
       resize(min.width, min.height);
@@ -66,7 +73,7 @@ export function ResizeHandle({ side, size, min, max, onResize, label, controls, 
     // No text selection while dragging; focus moves here so the keys work after a click.
     e.preventDefault();
     e.currentTarget.focus();
-    drag.current = { x: e.clientX, y: e.clientY, size, pointer: e.pointerId };
+    drag.current = { x: e.clientX, y: e.clientY, size: from(e.currentTarget), pointer: e.pointerId };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {

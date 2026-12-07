@@ -422,7 +422,10 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
   const used = fromAttempt ? { backend: fromAttempt.backend!, model: fromAttempt.model ?? "", effort: fromAttempt.effort ?? "", mode: fromAttempt.mode ?? "" } : attemptId ? ranWith[attemptId] : undefined;
 
   return (
-    <div className="ada" style={{ "--tasks-width": `${width}px`, "--work-width": `${work}px` } as CSSProperties}>
+    <div
+      className="ada"
+      style={{ "--tasks-width": `${width}px`, "--work-width": `${work}px`, "--tasks-min": `${navWidth.min}px`, "--work-min": `${workWidth.min}px` } as CSSProperties}
+    >
       <div className="tasks-pane">
         <Nav
           tasks={tasks}

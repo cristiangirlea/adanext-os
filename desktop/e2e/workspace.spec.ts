@@ -122,6 +122,22 @@ fixtureTest("import, task, fake engine, checks, changes and accept through the w
     const acceptBox = await accept.boundingBox();
     expect.soft(Math.abs(add!.height - acceptBox!.height)).toBeLessThanOrEqual(2);
     expect.soft((await page.locator("li[data-seq] .event-body").first().boundingBox())!.width).toBeGreaterThan(200);
+    // A narrower window, as a smaller screen gives, takes the room from the side columns: the
+    // middle keeps its minimum down to the breakpoint where the columns stack.
+    const middleAt = async (width: number) => {
+      await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setContentSize(w, 720), width);
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+      return {
+        detail: (await page.locator(".detail").boundingBox())!.width,
+        event: (await page.locator("li[data-seq] .event-body").first().boundingBox())!.width,
+      };
+    };
+    for (const width of [1000, 920]) {
+      const at = await middleAt(width);
+      expect.soft(at.detail, `the middle column at ${width}px`).toBeGreaterThanOrEqual(280);
+      expect.soft(at.event, `an event's text at ${width}px`).toBeGreaterThan(200);
+    }
+    await middleAt(1100);
     // The project's links are two separate words, in reading order.
     const projectNew = (await page.getByRole("button", { name: /^New task in / }).first().boundingBox())!;
     const projectSettings = (await page.getByRole("button", { name: /^Settings for / }).first().boundingBox())!;

@@ -110,6 +110,16 @@ describe("App foundation", () => {
     expect(document.querySelector(".ada")!.getAttribute("style")).toContain(`--tasks-width: ${handle.getAttribute("aria-valuemax")}px`);
   });
 
+  it("gives the layout each side pane's resize minimum, the width a narrow window shrinks it to", async () => {
+    render(<App client={new FakeClient()} />);
+    await flush();
+    const style = document.querySelector(".ada")!.getAttribute("style");
+    const nav = screen.getByRole("separator", { name: "Resize the task list" });
+    const work = screen.getByRole("separator", { name: "Resize the work area" });
+    expect(style).toContain(`--tasks-min: ${nav.getAttribute("aria-valuemin")}px`);
+    expect(style).toContain(`--work-min: ${work.getAttribute("aria-valuemin")}px`);
+  });
+
   it("shows a skeleton while the task list loads, not an empty state", async () => {
     const client = new FakeClient([makeTask({ id: "t1" })]);
     let release = () => {};
