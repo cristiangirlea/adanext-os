@@ -570,7 +570,7 @@ To run it (Windows from Git Bash, or Ubuntu; the engine built first by
 
 ```bash
 ADANEXT_LIVE=1 ADANEXT_LIVE_BACKEND=codex ADANEXT_ENGINE=.engine/hrn.exe \
-  ADANEXT_LIVE_SCRATCH=E:/ada-live bash scripts/live-demo.sh
+  ADANEXT_LIVE_SCRATCH=/path/to/ada-live bash scripts/live-demo.sh
 ```
 
 On Ubuntu `ADANEXT_ENGINE=.engine/hrn` and a scratch such as `/tmp/ada-live`. The scratch path
@@ -587,7 +587,7 @@ Evidence, left for the supervisor:
 
   ```bash
   ADANEXT_LIVE=1 ADANEXT_LIVE_BACKEND=claude ADANEXT_ENGINE=.engine/hrn.exe \
-    ADANEXT_LIVE_SCRATCH=E:/ada-live bash scripts/live-demo.sh
+    ADANEXT_LIVE_SCRATCH=/path/to/ada-live bash scripts/live-demo.sh
   ```
 
   Preflight passed: claude 2.1.329, signed in through a claude.ai plan (no API key), no
