@@ -759,7 +759,7 @@ own routes have no dispatcher method, and the editor adapter never fires `onQuit
   through the quick pick; a path sent by the webview, a non-`file` folder and an import in
   Restricted Mode refused; a task started with readonly preselected, followed to its result and
   cancelled; the status bar following its states.
-- [ ] **M4c.5 Changes in the editor's diff view.** A task's changes open in VS Code's own diff
+- [x] **M4c.5 Changes in the editor's diff view** (#206: #207, 2026-12-07). A task's changes open in VS Code's own diff
   view, both sides read from Ada's clone through `adad`, never from the checkout. `adad` gains the
   read the left side needs: `GET /v1/tasks/{id}/files?path=&at=base` reads a path at the attempt's
   imported-changes commit (the `base` of `GET /v1/tasks/{id}/changes`, not the snapshot's base) as

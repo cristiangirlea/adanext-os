@@ -29,6 +29,10 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   sends a path. The command palette starts a ready task (readonly first and preselected, yolo only
   after a second confirmation), cancels one and follows one, and the status bar shows the state of
   the task last started, cancelled, followed or opened in the panel, and opens the panel (#205).
+- "Ada: Show a task's changes" opens a task's changes in VS Code's own multi-file diff view: an
+  edit, a rename, an added or a deleted file, each side read from Ada's clone through `adad` on a
+  read-only file system, never from the checkout. A binary file, one over the 1 MiB read limit, a
+  link, a submodule and a name that is not UTF-8 are named rather than opened (#207).
 
 ### M4b Web access
 
