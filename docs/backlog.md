@@ -678,7 +678,7 @@ edits the user's checkout, never stops `adad`, and is not published to a marketp
 local `.vsix`). Authorization stays `adad`'s; the editor's allowlist narrows what the editor
 offers, and is not a security boundary, since `adad` serves its local routes to any process of the
 user that holds the endpoint token. Taking the result as a branch arrives with M7's branch export;
-reaching a server from the editor is an editor slice after M4d; JetBrains is #92.
+reaching a server from the editor is an editor slice after M4d; JetBrains is M4e (#92).
 
 The editor's methods, by the dispatcher's names (`client-node/src/dispatcher.ts`, `editorMethods`): `experience`,
 `capabilities`, `listProjects`, `createTask`, `listTasks`, `getTask`, `ready`, `start`, `cancel`,
@@ -773,6 +773,267 @@ own routes have no dispatcher method, and the editor adapter never fires `onQuit
   diffs whose sides are the base and agent-changes bytes, including a rename and a file over the
   limit; the provider refuses `writeFile`; the checkout is unchanged (hashed before and after).
 
+## M4e Editor integration, JetBrains
+
+Five slices (decisions log, 2026-12-07, M4e in five slices), one at a time in this order, since
+each builds on the one before. The plugin is the JetBrains half of the editor integration
+(2026-10-18): a Kotlin plugin for IntelliJ-based IDEs and one more local client of `adad` on the
+same pipe or socket, offering what the VS Code extension offers and no more. That covers the
+editor's methods of M4c, by the dispatcher's names, unchanged; the UI's `"editor"` channel; starts
+that offer readonly first; a path that enters only from a pick of the project's own folders; and a
+task's changes in the IDE's diff view. It runs only on the user's own machine, never in a remote
+development backend or its thin client. It never edits the user's checkout, never stops `adad`,
+and in M4e is not published to a marketplace (a local plugin `.zip`). Authorization stays
+`adad`'s: the allowlist narrows what the IDE offers and is not a security boundary (M4c). M4e adds
+no route to `adad`.
+
+Every project window is its own caller of the dispatcher, with its own id. A folder handle, an
+event stream or the trust of one project never serves another, though the windows share one
+connection to `adad`.
+
+The verified target is the IntelliJ Platform version M4e.2 pins. The plugin depends only on
+`com.intellij.modules.platform`, so other IntelliJ-based IDEs may load it, but M4e claims no more
+than the pinned IDE its tests run.
+
+Pull requests run on Ubuntu only, so every slice also runs on `windows-latest` before it merges,
+as #211 did. A throwaway `diag/<slice>` branch carries the slice's head plus a workflow of its own:
+a copy of `ci.yml`'s check job, its pinned setup steps included (Go, Node and, from M4e.1, the
+JDK), started by `on: push` to that branch with `runs-on: windows-latest`. The copy runs its steps
+without `ci.yml`'s `changes` gate, which would otherwise skip every step and still show green. It
+is never merged, and the pull request names the run and the revision it tested.
+
+The IDE gives a plugin no Node runtime to count on, so the plugin's client is Kotlin, written to
+the same contract as `client-node/`. One file of cases, `clients/editor-contract.json`, holds:
+- the editor's method list;
+- ordered scenarios, each a list of steps from named callers, so that a handle chosen by one
+  caller and used by another, or a stream closed by `unsubscribe`, can be expressed;
+- for each step, either the local answer (a refusal with its code, or the answer the dispatcher
+  gives without `adad`, as `chooseFolder`'s handle or `unsubscribe`'s), or the full request it
+  becomes: method, path and query, body, and the revision and idempotency headers.
+
+A step can also give the answer `adad` sends and what the caller then gets, and, for
+`chooseFolder`, what the shell's picker returns. Values the dispatcher generates (a folder handle,
+an idempotency key) are matched by pattern and bound by name, so a later step can use the handle an
+earlier one got, and a retried write must send the key it sent before. `client-node`'s tests
+and the plugin's tests both run every scenario in it, so a change to one client that the other
+lacks fails a test.
+
+- [ ] **M4e.1 The Kotlin client and its build.** `jetbrains/client/` is a Gradle module with no IDE
+  dependency. It ports what the editor uses of `client-node/`:
+  - **The location:** `coordinatorLocation`'s rules, so the plugin finds the `adad` the other
+    clients find:
+    - the state directory is `LOCALAPPDATA`'s `AdaNext` on Windows, and elsewhere `adanext` under
+      an absolute `XDG_STATE_HOME`, else under `~/.local/state`;
+    - `ADANEXT_STATE_DIR` and `ADANEXT_NAME` override the directory and the name;
+    - a state directory that is not absolute is refused.
+  - **The endpoint:** on Windows the pipe `\\.\pipe\adanext-<name>-<SID>`, with the user's SID read
+    without parsing a localized command's output; elsewhere the socket under the state directory's
+    `run/`.
+  - **The token:** on Unix, `client-node`'s checks: an owner-only state directory, and a token
+    opened without following a link and checked by its handle as a 0600 regular file the user
+    owns. On Windows, as `client-node` does, the token is read as `adad` made it, under the
+    owner-only DACL of 2026-10-16.
+  - **The handshake:** `ADANEXT1` on every connection, within its five-second deadline, before any
+    HTTP byte. A connection that fails it is closed, and its pipe handle released.
+  - **Calls:** HTTP/1.1, one request per connection, with `client-node`'s answer limits.
+  - **The event stream:** with `Last-Event-ID`, the backoff and the server's `retry:`, `cursor_ahead` and close, as
+    `sse.ts` has them.
+  - **The dispatcher:** the editor's allowlist and the same argument and answer checks, with
+    per-caller state (chosen folders and their expiry, streams) keyed by the caller's id.
+  - **Discovery:** only absence permits a launch (`probeCoordinator`). A handshake that fails, or
+    an answer that is not `adad`'s, is reported and never followed by a start.
+
+  Nothing in the module opens a TCP socket, and a test scans its sources for it. The build pins
+  everything:
+  - the Gradle wrapper, with its distribution's SHA-256 in `gradle-wrapper.properties` and the
+    wrapper jar checked in CI;
+  - Kotlin and every plugin and library, exactly;
+  - Gradle's dependency verification (`gradle/verification-metadata.xml`, SHA-256) turned on;
+  - JDK 21, the IntelliJ Platform's, named by distribution and exact version, from a pinned `actions/setup-java` in CI,
+    with Gradle's toolchain download off and its workers capped at two.
+
+  Wiring:
+  - A new `scripts/test-jetbrains.sh` builds `adad`, the fake engine and the test seed with
+    `-tags=fakeengine`, as `scripts/test-vscode.sh` does, and runs the module's tests against them.
+    `scripts/check.sh` calls it, and CI caches Gradle's downloads.
+  - `clients/editor-contract.json` lands here, and a new `client-node` test runs it too.
+  - The slice adds `jetbrains/`'s and `clients/`'s rows to `AGENTS.md`.
+
+  Tests, against a real `adad` and the fake engine:
+  - **Calls and streams:** a handshake and a call; an event stream that sees a task's events, with
+    a call answered on another connection while that stream stays open.
+  - **Reconnection:** a stream that resumes from `Last-Event-ID` after a disconnect, handles
+    `cursor_ahead`, and makes no further try once closed.
+  - **Refusals before HTTP:** an endpoint that answers the nonce wrongly; a stalled or malformed
+    handshake (and the handle is released); on Unix, a token file other users can read, and a token
+    that is a symbolic link.
+  - **Answers:** an oversized or truncated body refused; `checkLog`'s raw text; `files` with an
+    encoded path and with `base`.
+  - **The contract file:** every scenario passes in both clients, and `editorMethods` equals the
+    file's list.
+- [ ] **M4e.2 The plugin and `adad`.** `jetbrains/plugin/` is built with the IntelliJ Platform
+  Gradle Plugin against one IntelliJ Platform version, pinned exactly; `since-build` is that
+  version's branch, a minimum and not a pin.
+  - **Finding `adad`.** On the first project opened, an application service connects to an `adad`
+    already running at the user's endpoint, with no binary looked for. Otherwise it starts the
+    binary named by:
+    - the application-level setting "Ada coordinator path", kept in the IDE's application
+      configuration and never in a project's `.idea`, and marked `RoamingType.DISABLED` so
+      settings sync never brings another machine's path;
+    - otherwise `ADANEXT_ADAD`.
+
+    Only an absolute path counts: on Windows, a drive path only, never a UNC or device path. A set
+    value that does not count is "not found", never a reason to try the next one (M4c.2). Failing
+    both, it reports "not found" with how to set it.
+  - **Starting and stopping.** It starts `adad` detached in its state directory, with
+    `findOrStart`'s launcher waits, and two projects opening at once start at most one launcher.
+    It never stops `adad`, and closing the IDE leaves it running.
+  - **Local only.** In a remote development backend or its thin client, the plugin neither probes
+    the endpoint nor starts anything, and says so.
+  - **The status bar.** A widget shows connected, starting or not found.
+  - **Packaging.** `scripts/check.sh` builds the plugin `.zip` (`buildPlugin`, never
+    `publishPlugin`) and checks what it holds: the client, and no token or test-only code. It also
+    runs the Plugin Verifier against the pinned IDE.
+
+  Tests:
+  - **Kotlin tests for the resolution rules:**
+    - a relative path, a UNC or device path on Windows, an unset path and no `ADANEXT_ADAD` are
+      "not found";
+    - an invalid setting is "not found" even with a valid `ADANEXT_ADAD`;
+    - a running `adad` is used whatever the setting holds.
+  - **Integration tests in a real IDE,** with JetBrains' Starter and Driver framework: headful,
+    under Xvfb on Linux CI, one IDE at a time, the IDE pinned and cached in CI. In it, the plugin:
+    - finds a running `adad`;
+    - starts a stopped one in its state directory, once for two projects opened together;
+    - leaves `adad` running after the IDE exits;
+    - in both remote development roles, makes no probe and no launch.
+  - **The setting** is written to the application's configuration only. A project whose `.idea`
+    carries the setting's component with a path changes nothing.
+  - **The `.zip`** holds the client and no test probe.
+
+  The slice adds the plugin's rows to `AGENTS.md` and its downloads to CI's cache.
+- [ ] **M4e.3 The tool window and the page.** An "Ada" tool window shows the shared UI in the IDE's
+  embedded browser (JCEF) on the `"editor"` channel.
+  - **The bundle.** The plugin's build copies the built UI (`ui/dist`) into the `.zip`, and the
+    `.zip` check confirms it is there, as the `.vsix` check does.
+  - **The bridge.** The page speaks M4c.3's webview message protocol over JCEF's query bridge. The
+    webview adapter (`ui/src/client/adapters/webview.ts`) gains the JetBrains host beside VS Code's,
+    chosen by what the page finds when it starts. It stays the only module that names either host's
+    API (`ui/src/boundary.test.ts`). The plugin takes bridge messages only from the top-level
+    document it loaded, never from a subframe or any other document.
+  - **Calls and events.** Calls go through M4e.1's dispatcher with the editor's allowlist and the
+    same shape checks, and events are pushed back the same way. The page lifecycle is M4c.3's:
+    - a page that posts `loaded` has the plugin close the streams of the page before it, and drop
+      that page's answers still in flight, since each page numbers its calls from 1;
+    - a subscription that completes after its page is gone is closed at once;
+    - closing the tool window or its project drops the caller and its streams.
+  - **Serving the page.**
+    - **One origin.** A resource handler serves the bundled UI at one fixed `https` origin, a
+      secure context, as the adapter's `crypto.randomUUID()` needs.
+    - **Every other load refused,** to any other origin or scheme, so the page has no network even
+      if its policy failed. So are navigation away from the page, pop-ups and new windows, and the
+      opening of external links.
+    - **The policy** is M4c.3's in full:
+      - `default-src 'none'`;
+      - scripts under a per-page nonce;
+      - styles, fonts and images from the page's origin, and `data:` images;
+      - `base-uri` from that origin only;
+      - forms and objects refused;
+      - no `connect-src`.
+    - **No token reaches the page,** and the plugin never opens JCEF's remote debugging port.
+  - **Without JCEF.** Where the embedded browser is unavailable (`JBCefApp.isSupported()` false),
+    the tool window says so, and M4e.4's actions still work.
+  - **Untrusted projects.** In a project the IDE has not trusted (its safe mode), the plugin
+    refuses, before the dispatcher:
+    - the import calls (`chooseFolder`, `inspectFolder`, `importFolder`, `snapshot`);
+    - `start`, `refine`, and a `decide` that allows a waiting start (a deny still passes), as
+      M4c.3 lists.
+
+  Tests:
+  - **Vitest** for the adapter's JetBrains host.
+  - **Kotlin tests** for the resource handler (another origin, another scheme, a path outside the
+    bundle and `..` refused) and for the message router (a message from a subframe refused).
+  - **Starter tests in a real IDE:**
+    - **Loading:** the tool window loads under the policy with its fonts and theme, a call reaches
+      `adad` and answers, events arrive, and no token is in the page.
+    - **Decisions:** a pending decision is allowed from the panel by its actor.
+    - **Refusals before `adad`:** an unknown method, a malformed argument, `stop`, `finishQuit` and
+      one method of each refused group.
+    - **Reloads:** the old page's call 1 still in flight while the new page sends its call 1, and
+      the old answer is dropped; a late subscription is closed on reload and on close.
+    - **The boundary:** navigation, a pop-up, a subframe and an external load cannot reach the
+      bridge or the network.
+    - **An untrusted project:** the four import calls, `start`, `refine` and an allowing `decide`
+      are refused, and a denying `decide` reaches `adad`.
+
+    The tests read the page through a probe that the plugin accepts only when the IDE runs in its
+    test mode, never in a shipped `.zip`.
+
+  If JCEF does not render under Xvfb in the Starter run, the slice stops and reports. It never
+  drops the panel's tests.
+- [ ] **M4e.4 Project actions.**
+  - **Choosing a folder.** `chooseFolder` is a popup of the calling project's content roots, the
+    only way a path enters (decisions log, 2026-10-20). Only a root on the local file system is
+    offered: not a virtual one, and not one under a UNC path, `\\wsl$` or `\\wsl.localhost`. The
+    page never sends a path. A mapped network drive is a drive path; it is offered as it is in the
+    desktop and VS Code, and `adad`'s own rules for an imported folder apply. Its handle serves
+    only the caller that chose it, until it expires.
+  - **Starting, cancelling and following.** "Start a task", "Cancel a task" and "Follow a task"
+    sit under Tools, Ada and in Find Action, as M4c.4's palette commands:
+    - a start offers the tasks in `ready`;
+    - its mode pick lists the modes the default backend offers, readonly first and preselected,
+      never yolo preselected;
+    - yolo asks once more in a modal, and cancelling that modal starts nothing.
+  - **The status bar.** The widget follows the task the user last started, refined, cancelled,
+    followed or opened in the panel (`opened`), and reads it again after the panel's other writes
+    and after a reconnection, as M4c.4's.
+  - **Untrusted projects.** "Start a task" is refused before any call; cancelling and following
+    stay offered.
+
+  Starter tests:
+  - **Importing:** a content root imported through the popup.
+  - **Refused:**
+    - a path sent by the page;
+    - a virtual, UNC or WSL root (never offered);
+    - an expired handle, and one chosen in another project;
+    - an import in an untrusted project.
+  - **A start:** with readonly preselected, followed to its result, and cancelled. A yolo start
+    whose modal is cancelled makes no start.
+  - **An untrusted project:** "Start a task" makes no call, and cancelling and following work.
+  - **The widget:** it follows the task's states, and reads the task again after a panel write
+    that adds no event and after a reconnection.
+- [ ] **M4e.5 Changes in the IDE's diff view.**
+  - **The action.** "Show a task's changes" offers the tasks whose attempt has an agent-changes
+    commit, with the followed one preselected. It opens the IDE's own diff view with one diff entry
+    per changed file.
+  - **Reading the sides.** Both sides are read through `adad`, never from the checkout: one `files`
+    read for each side that is not empty, at the agent-changes commit and with `base` (M4c.5). The
+    sides are read-only content.
+  - **What opens:**
+    - An edit shows between its two sides.
+    - An added or deleted file shows against an empty side.
+    - A renamed file shows between its two paths.
+  - **What is named and not opened:** what M4c.5's view names, here too: a file over the 1 MiB read
+    limit, a file git marks binary, a symbolic link or submodule, and a path that is not UTF-8.
+  - **No mixed attempts.** A side that answers another commit than the one asked for (the task
+    moved on, by a refine) is refused, so a diff never mixes two attempts.
+  - **Inert names.** File names and task titles are the agent's text. In labels and notices they
+    show as inert text: the IDE's notices render HTML, so they are escaped, and a control or format
+    character shows as `<U+XXXX>`.
+
+  Tests:
+  - **Kotlin tests** that build the diff entries from a `changes` answer.
+  - **Starter tests:**
+    - A task's changes open as diffs whose sides are the base and agent-changes bytes: an edit, an
+      added and a deleted file, and a rename.
+    - A binary file, a file over the limit, a symbolic link, a submodule and a path that is not
+      UTF-8 are named and not opened.
+    - A refine between two side reads opens no mixed diff.
+    - A file name with markup and control characters shows as inert text.
+    - The action preselects the followed task when it has changes.
+    - The sides cannot be edited.
+    - The checkout is unchanged, hashed before and after.
+
 ## Later milestones
 
 Broken into slices when M2 is done, from `docs/plan.md` sections 3 to 6.
@@ -781,6 +1042,8 @@ Broken into slices when M2 is done, from `docs/plan.md` sections 3 to 6.
 - **M4 First local workflow:** broken into slices; see "M4 First local workflow" above.
 - **M4c Editor integration, VS Code first:** broken into slices; see "M4c Editor integration,
   VS Code first" above.
+- **M4e Editor integration, JetBrains:** broken into slices; see "M4e Editor integration,
+  JetBrains" above.
 - **M4b Web access:** broken into slices; see "M4b Web access" above.
 - **M4d Headless server (#147):** after M4b, on its listener, accounts and sessions (decisions
   log, 2026-11-23). Slices: the execution boundary first (engine, CLIs, checks and descendants;
