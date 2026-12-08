@@ -285,6 +285,8 @@ class Dispatcher(
             streams[key] = entry
             client
         }
+        // A push already past this check may land after unsubscribe returns; the page drops
+        // events for a subscription it closed, and waiting here could deadlock on a callback.
         fun isCurrent() = synchronized(lock) { streams[key] === entry }
         val push: (StreamMessage) -> Unit = { message ->
             if (isCurrent() && caller.alive() && isCurrent()) caller.push(subId, message.toJson())
