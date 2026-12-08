@@ -15,6 +15,11 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   project actions and a task's changes in the IDE's diff view. It offers what the VS Code
   extension offers and no more, runs only on the user's own machine, and is built as a local
   plugin `.zip`, not published (#217).
+- The Kotlin client of `adad` the JetBrains plugin will use, with no IDE dependency yet. It finds
+  and reaches the same `adad` as the other clients, over its local pipe or socket only, and proves
+  the endpoint before sending anything. It covers calls, the event stream and the editor's
+  methods, with the Node client's limits and error codes. One shared contract file now holds the
+  editor's calls and their exact requests, and both clients' tests run it (#219).
 
 ### M4c Editor integration
 
