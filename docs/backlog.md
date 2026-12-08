@@ -818,7 +818,7 @@ earlier one got, and a retried write must send the key it sent before. `client-n
 and the plugin's tests both run every scenario in it, so a change to one client that the other
 lacks fails a test.
 
-- [ ] **M4e.1 The Kotlin client and its build.** `jetbrains/client/` is a Gradle module with no IDE
+- [x] **M4e.1 The Kotlin client and its build** (#92: #219, 2026-12-08). `jetbrains/client/` is a Gradle module with no IDE
   dependency. It ports what the editor uses of `client-node/`:
   - **The location:** `coordinatorLocation`'s rules, so the plugin finds the `adad` the other
     clients find:
