@@ -8,6 +8,14 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
 
 ## [Unreleased]
 
+### M4e Editor integration, JetBrains
+
+- The plan for the JetBrains plugin, in five slices: a Kotlin client of `adad`, held to the shared
+  Node client by one contract file both clients' tests run, then the plugin, the Ada tool window,
+  project actions and a task's changes in the IDE's diff view. It offers what the VS Code
+  extension offers and no more, runs only on the user's own machine, and is built as a local
+  plugin `.zip`, not published (#217).
+
 ### M4c Editor integration
 
 - The plan for editor integration, VS Code first: five slices, starting before M4's Ubuntu
