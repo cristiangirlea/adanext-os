@@ -1,0 +1,57 @@
+name: diag windows
+
+# A throwaway branch's own run on windows-latest, before the slice's pull request merges; never merged.
+# A copy of ci.yml's check job, its setup steps included, without the changes gate.
+on:
+  push:
+    branches: [diag/m4e1-kotlin-client]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    env:
+      GOFLAGS: -p=4
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: desktop/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            client-node/package-lock.json
+            desktop/package-lock.json
+            ui/package-lock.json
+            vscode/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21.0.13+100000002.0.LTS'
+      - uses: gradle/actions/wrapper-validation@v4
+      - name: Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('jetbrains/gradle/verification-metadata.xml', 'jetbrains/gradle/wrapper/gradle-wrapper.properties', 'jetbrains/**/*.gradle.kts') }}
+      - name: VS Code for the extension's host tests
+        uses: actions/cache@v4
+        with:
+          path: vscode/.vscode-test
+          key: vscode-test-${{ runner.os }}-1.146.0
+      - name: Playwright Chromium
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install chromium
+      - name: everything scripts/check.sh runs
+        run: bash scripts/check.sh
