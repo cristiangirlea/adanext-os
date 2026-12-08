@@ -25,3 +25,6 @@ CLAUDE.local.md
 .claude/settings.local.json
 ui/node_modules/
 ui/dist/
+jetbrains/.gradle/
+jetbrains/**/build/
+jetbrains/.kotlin/

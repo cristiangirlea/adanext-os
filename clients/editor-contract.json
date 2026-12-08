@@ -1,0 +1,636 @@
+{
+  "editorMethods": [
+    "experience",
+    "capabilities",
+    "listProjects",
+    "createTask",
+    "listTasks",
+    "getTask",
+    "ready",
+    "start",
+    "cancel",
+    "subscribe",
+    "unsubscribe",
+    "chooseFolder",
+    "inspectFolder",
+    "importFolder",
+    "snapshot",
+    "projectUntracked",
+    "changes",
+    "files",
+    "checks",
+    "checkLog",
+    "findings",
+    "addFinding",
+    "accept",
+    "refine",
+    "decide",
+    "listAccounts"
+  ],
+  "scenarios": [
+    {
+      "name": "Workspace reads",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "experience",
+          "args": [],
+          "request": {"method": "GET", "path": "/v1/experience", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"mode": "local"}},
+          "result": {"ok": true, "value": {"mode": "local"}}
+        },
+        {
+          "caller": "a",
+          "method": "capabilities",
+          "args": [],
+          "request": {"method": "GET", "path": "/v1/capabilities", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"backends": []}},
+          "result": {"ok": true, "value": {"backends": []}}
+        },
+        {
+          "caller": "a",
+          "method": "listProjects",
+          "args": [],
+          "request": {"method": "GET", "path": "/v1/projects", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": [{"id": "p1"}]},
+          "result": {"ok": true, "value": [{"id": "p1"}]}
+        },
+        {
+          "caller": "a",
+          "method": "listTasks",
+          "args": [],
+          "request": {"method": "GET", "path": "/v1/tasks", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": [{"id": "t1"}]},
+          "result": {"ok": true, "value": [{"id": "t1"}]}
+        },
+        {
+          "caller": "a",
+          "method": "getTask",
+          "args": ["t1"],
+          "request": {"method": "GET", "path": "/v1/tasks/t1", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"id": "t1", "revision": 7}},
+          "result": {"ok": true, "value": {"id": "t1", "revision": 7}}
+        },
+        {
+          "caller": "a",
+          "method": "projectUntracked",
+          "args": ["p1"],
+          "request": {"method": "GET", "path": "/v1/projects/p1/untracked", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": ["notes.txt"]},
+          "result": {"ok": true, "value": ["notes.txt"]}
+        },
+        {
+          "caller": "a",
+          "method": "listAccounts",
+          "args": [],
+          "request": {"method": "GET", "path": "/v1/accounts", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": [{"id": "owner"}]},
+          "result": {"ok": true, "value": [{"id": "owner"}]}
+        }
+      ]
+    },
+    {
+      "name": "Review reads and check log",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "changes",
+          "args": ["t1"],
+          "request": {"method": "GET", "path": "/v1/tasks/t1/changes", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": []},
+          "result": {"ok": true, "value": []}
+        },
+        {
+          "caller": "a",
+          "method": "checks",
+          "args": ["t1"],
+          "request": {"method": "GET", "path": "/v1/tasks/t1/checks", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": []},
+          "result": {"ok": true, "value": []}
+        },
+        {
+          "caller": "a",
+          "method": "findings",
+          "args": ["t1"],
+          "request": {"method": "GET", "path": "/v1/tasks/t1/findings", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": []},
+          "result": {"ok": true, "value": []}
+        },
+        {
+          "caller": "a",
+          "method": "checkLog",
+          "args": ["t1", "c1"],
+          "request": {"method": "GET", "path": "/v1/tasks/t1/checks/c1/log", "headers": {"Accept": "application/octet-stream, application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/octet-stream", "X-Ada-Truncated": "true", "Transfer-Encoding": "chunked"}, "text": "first\nsecond\n"},
+          "result": {"ok": true, "value": {"text": "first\nsecond\n", "truncated": true, "partial": false}}
+        }
+      ]
+    },
+    {
+      "name": "File path encoding and base",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "files",
+          "args": ["t1", "src/a b#% café.kt"],
+          "request": {"method": "GET", "path": "/v1/tasks/t1/files?path=src%2Fa%20b%23%25%20caf%C3%A9.kt", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"type": "blob", "text": "new"}},
+          "result": {"ok": true, "value": {"type": "blob", "text": "new"}}
+        },
+        {
+          "caller": "a",
+          "method": "files",
+          "args": ["t1", "src/a b#% café.kt", "base"],
+          "request": {"method": "GET", "path": "/v1/tasks/t1/files?path=src%2Fa%20b%23%25%20caf%C3%A9.kt&at=base", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"type": "blob", "text": "old"}},
+          "result": {"ok": true, "value": {"type": "blob", "text": "old"}}
+        }
+      ]
+    },
+    {
+      "name": "Task transitions and decisions",
+      "distinct": ["ready", "start", "allow", "deny", "cancel"],
+      "steps": [
+        {
+          "caller": "a",
+          "method": "ready",
+          "args": ["t1", 0],
+          "request": {"method": "POST", "path": "/v1/tasks/t1/ready", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": "\"0\"", "Idempotency-Key": {"$match": "uuid", "bind": "ready"}}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"revision": 1}},
+          "result": {"ok": true, "value": {"revision": 1}}
+        },
+        {
+          "caller": "a",
+          "method": "start",
+          "args": ["t1", 1, {"backend": "codex", "model": "", "effort": "", "mode": "readonly", "timeout": "1m30s", "max_turns": 2}],
+          "request": {"method": "POST", "path": "/v1/tasks/t1/start", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": "\"1\"", "Idempotency-Key": {"$match": "uuid", "bind": "start"}}, "body": {"backend": "codex", "model": "", "effort": "", "mode": "readonly", "timeout": "1m30s", "max_turns": 2}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"revision": 2}},
+          "result": {"ok": true, "value": {"revision": 2}}
+        },
+        {
+          "caller": "a",
+          "method": "decide",
+          "args": ["a1", "allow"],
+          "request": {"method": "POST", "path": "/v1/attempts/a1/decision", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": null, "Idempotency-Key": {"$match": "uuid", "bind": "allow"}}, "body": {"decision": "allow"}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"state": "running"}},
+          "result": {"ok": true, "value": {"state": "running"}}
+        },
+        {
+          "caller": "a",
+          "method": "decide",
+          "args": ["a2", "deny"],
+          "request": {"method": "POST", "path": "/v1/attempts/a2/decision", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": null, "Idempotency-Key": {"$match": "uuid", "bind": "deny"}}, "body": {"decision": "deny"}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"state": "denied"}},
+          "result": {"ok": true, "value": {"state": "denied"}}
+        },
+        {
+          "caller": "a",
+          "method": "cancel",
+          "args": ["t1", 9007199254740991],
+          "request": {"method": "POST", "path": "/v1/tasks/t1/cancel", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": "\"9007199254740991\"", "Idempotency-Key": {"$match": "uuid", "bind": "cancel"}}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"state": "cancelled"}},
+          "result": {"ok": true, "value": {"state": "cancelled"}}
+        }
+      ]
+    },
+    {
+      "name": "Review writes",
+      "distinct": ["finding", "refine", "accept"],
+      "steps": [
+        {
+          "caller": "a",
+          "method": "addFinding",
+          "args": ["t1", "Please add a test"],
+          "request": {"method": "POST", "path": "/v1/tasks/t1/findings", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": null, "Idempotency-Key": {"$match": "uuid", "bind": "finding"}}, "body": {"body": "Please add a test"}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"id": "f1"}},
+          "result": {"ok": true, "value": {"id": "f1"}}
+        },
+        {
+          "caller": "a",
+          "method": "refine",
+          "args": ["t1", 8, {"backend": "codex", "model": "", "effort": "", "mode": "readonly", "timeout": "1m30s", "max_turns": 2, "acknowledge_provider_changes": true}],
+          "request": {"method": "POST", "path": "/v1/tasks/t1/refine", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": "\"8\"", "Idempotency-Key": {"$match": "uuid", "bind": "refine"}}, "body": {"backend": "codex", "model": "", "effort": "", "mode": "readonly", "timeout": "1m30s", "max_turns": 2, "acknowledge_provider_changes": true}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"revision": 9}},
+          "result": {"ok": true, "value": {"revision": 9}}
+        },
+        {
+          "caller": "a",
+          "method": "accept",
+          "args": ["t1", 9, "abcdef0123abcdef0123abcdef0123abcdef0123", 0, [{"finding": "f1", "kind": "test"}, {"finding": "f2", "kind": "real", "reason": "reviewed"}]],
+          "request": {"method": "POST", "path": "/v1/tasks/t1/accept", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": "\"9\"", "Idempotency-Key": {"$match": "uuid", "bind": "accept"}}, "body": {"commit": "abcdef0123abcdef0123abcdef0123abcdef0123", "generation": 0, "secrets": [{"finding": "f1", "kind": "test"}, {"finding": "f2", "kind": "real", "reason": "reviewed"}]}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"revision": 10}},
+          "result": {"ok": true, "value": {"revision": 10}}
+        }
+      ]
+    },
+    {
+      "name": "Pick, inspect, import, snapshot and retire the handle",
+      "distinct": ["import", "snapshot", "create"],
+      "steps": [
+        {
+          "caller": "a",
+          "method": "chooseFolder",
+          "args": [],
+          "local": {"ok": true, "value": {"handle": {"$match": "uuid", "bind": "folder"}, "path": "<folder>"}},
+          "chooseFolder": "<folder>"
+        },
+        {
+          "caller": "a",
+          "method": "inspectFolder",
+          "args": [{"$ref": "folder"}],
+          "request": {"method": "POST", "path": "/v1/projects/inspect", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": null, "Idempotency-Key": null}, "body": {"path": "<folder>"}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"blockers": []}},
+          "result": {"ok": true, "value": {"blockers": []}}
+        },
+        {
+          "caller": "a",
+          "method": "snapshot",
+          "args": [{"$ref": "folder"}, {"untracked": ["notes.txt"], "include_sensitive": [], "include_changes": true}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "import the folder before taking its snapshot"}}
+        },
+        {
+          "caller": "a",
+          "method": "importFolder",
+          "args": [{"$ref": "folder"}, "Example"],
+          "request": {"method": "POST", "path": "/v1/projects", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": null, "Idempotency-Key": {"$match": "uuid", "bind": "import"}}, "body": {"path": "<folder>", "name": "Example"}},
+          "response": {"status": 201, "headers": {"Content-Type": "application/json"}, "json": {"id": "p1"}},
+          "result": {"ok": true, "value": {"id": "p1"}}
+        },
+        {
+          "caller": "a",
+          "method": "snapshot",
+          "args": [{"$ref": "folder"}, {"untracked": ["notes.txt"], "include_sensitive": [], "include_changes": true}],
+          "request": {"method": "POST", "path": "/v1/projects/p1/snapshots", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": null, "Idempotency-Key": {"$match": "uuid", "bind": "snapshot"}}, "body": {"untracked": ["notes.txt"], "include_sensitive": [], "include_changes": true}},
+          "response": {"status": 201, "headers": {"Content-Type": "application/json"}, "json": {"id": "s1"}},
+          "result": {"ok": true, "value": {"id": "s1"}}
+        },
+        {
+          "caller": "a",
+          "method": "createTask",
+          "args": [{"project": "p1", "objective": "Add tests", "criteria": "Tests pass", "snapshot": "s1", "checks": [{"argv": ["go", "test"], "name": "tests", "workdir": ".", "timeout": "1m", "max_output_bytes": 1024, "env": ["CI=true"]}]}],
+          "request": {"method": "POST", "path": "/v1/tasks", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": null, "Idempotency-Key": {"$match": "uuid", "bind": "create"}}, "body": {"project": "p1", "objective": "Add tests", "criteria": "Tests pass", "snapshot": "s1", "checks": [{"argv": ["go", "test"], "name": "tests", "workdir": ".", "timeout": "1m", "max_output_bytes": 1024, "env": ["CI=true"]}]}},
+          "response": {"status": 201, "headers": {"Content-Type": "application/json"}, "json": {"id": "t1"}},
+          "result": {"ok": true, "value": {"id": "t1"}}
+        },
+        {
+          "caller": "a",
+          "method": "inspectFolder",
+          "args": [{"$ref": "folder"}],
+          "local": {"ok": false, "error": {"code": "folder_expired", "status": 0, "message": "choose the folder again: this choice has expired or belongs to another window"}}
+        }
+      ]
+    },
+    {
+      "name": "Learn the project from already_imported",
+      "distinct": ["import", "snapshot"],
+      "steps": [
+        {
+          "caller": "a",
+          "method": "chooseFolder",
+          "args": [],
+          "local": {"ok": true, "value": {"handle": {"$match": "uuid", "bind": "folder"}, "path": "<folder>"}},
+          "chooseFolder": "<folder>"
+        },
+        {
+          "caller": "a",
+          "method": "importFolder",
+          "args": [{"$ref": "folder"}, "Again"],
+          "request": {"method": "POST", "path": "/v1/projects", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": null, "Idempotency-Key": {"$match": "uuid", "bind": "import"}}, "body": {"path": "<folder>", "name": "Again"}},
+          "response": {"status": 409, "headers": {"Content-Type": "application/json"}, "json": {"error": "already_imported", "message": "already imported", "project": "existing", "request_id": "trace-1", "ignored": true}},
+          "result": {"ok": false, "error": {"code": "already_imported", "status": 409, "message": "already imported", "request_id": "trace-1", "details": {"project": "existing"}}}
+        },
+        {
+          "caller": "a",
+          "method": "snapshot",
+          "args": [{"$ref": "folder"}, {"untracked": ["notes.txt"], "include_sensitive": [], "include_changes": true}],
+          "request": {"method": "POST", "path": "/v1/projects/existing/snapshots", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": null, "Idempotency-Key": {"$match": "uuid", "bind": "snapshot"}}, "body": {"untracked": ["notes.txt"], "include_sensitive": [], "include_changes": true}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"id": "s2"}},
+          "result": {"ok": true, "value": {"id": "s2"}}
+        }
+      ]
+    },
+    {
+      "name": "Picker cancellation and non-local choice",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "chooseFolder",
+          "args": [],
+          "local": {"ok": true, "value": null},
+          "chooseFolder": null
+        },
+        {
+          "caller": "a",
+          "method": "chooseFolder",
+          "args": [],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "the folder must be a local absolute path"}},
+          "chooseFolder": "work/repo"
+        }
+      ]
+    },
+    {
+      "name": "Handle ownership and expiry at fifteen minutes",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "chooseFolder",
+          "args": [],
+          "local": {"ok": true, "value": {"handle": {"$match": "uuid", "bind": "folder"}, "path": "<folder>"}},
+          "chooseFolder": "<folder>"
+        },
+        {
+          "caller": "b",
+          "method": "inspectFolder",
+          "args": [{"$ref": "folder"}],
+          "local": {"ok": false, "error": {"code": "folder_expired", "status": 0, "message": "choose the folder again: this choice has expired or belongs to another window"}}
+        },
+        {
+          "caller": "a",
+          "method": "inspectFolder",
+          "args": [{"$ref": "folder"}],
+          "request": {"method": "POST", "path": "/v1/projects/inspect", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": null, "Idempotency-Key": null}, "body": {"path": "<folder>"}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"blockers": []}},
+          "result": {"ok": true, "value": {"blockers": []}},
+          "advanceMs": 899999
+        },
+        {
+          "caller": "a",
+          "method": "inspectFolder",
+          "args": [{"$ref": "folder"}],
+          "local": {"ok": false, "error": {"code": "folder_expired", "status": 0, "message": "choose the folder again: this choice has expired or belongs to another window"}},
+          "advanceMs": 1
+        }
+      ]
+    },
+    {
+      "name": "Bridge validation order",
+      "steps": [
+        {
+          "caller": "a",
+          "method": 17,
+          "args": [],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "a method name and an argument list are required"}}
+        },
+        {
+          "caller": "a",
+          "method": "stop",
+          "args": null,
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "a method name and an argument list are required"}}
+        },
+        {
+          "caller": "a",
+          "method": "madeUp",
+          "args": [{"path": "<folder>"}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "unknown method madeUp"}}
+        },
+        {
+          "caller": "a",
+          "method": "stop",
+          "args": [{"path": "<folder>"}],
+          "local": {"ok": false, "error": {"code": "method_refused", "status": 0, "message": "stop is not offered here"}}
+        },
+        {
+          "caller": "a",
+          "method": "createTask",
+          "args": [{"path": "<folder>"}],
+          "local": {"ok": false, "error": {"code": "path_refused", "status": 0, "message": "a folder enters only through the desktop's folder dialog"}}
+        }
+      ]
+    },
+    {
+      "name": "Malformed ids, revisions, policies and decisions",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "getTask",
+          "args": ["bad/id"],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for getTask"}}
+        },
+        {
+          "caller": "a",
+          "method": "ready",
+          "args": ["t1", 9007199254740992],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for ready"}}
+        },
+        {
+          "caller": "a",
+          "method": "ready",
+          "args": ["t1", 1.5],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for ready"}}
+        },
+        {
+          "caller": "a",
+          "method": "cancel",
+          "args": ["t1", -1],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for cancel"}}
+        },
+        {
+          "caller": "a",
+          "method": "cancel",
+          "args": ["t1", "1"],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for cancel"}}
+        },
+        {
+          "caller": "a",
+          "method": "start",
+          "args": ["t1", 1, {"backend": "codex", "model": "", "effort": "", "mode": "manual", "timeout": "1m30s", "max_turns": 2}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for start"}}
+        },
+        {
+          "caller": "a",
+          "method": "start",
+          "args": ["t1", 1, {"backend": "codex", "model": "", "effort": "", "mode": "readonly", "timeout": "1M", "max_turns": 2}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for start"}}
+        },
+        {
+          "caller": "a",
+          "method": "start",
+          "args": ["t1", 1, {"backend": "codex", "model": "", "effort": "", "mode": "readonly", "timeout": "1m30s", "max_turns": 0}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for start"}}
+        },
+        {
+          "caller": "a",
+          "method": "decide",
+          "args": ["a1", "yes"],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for decide"}}
+        }
+      ]
+    },
+    {
+      "name": "Malformed new tasks, checks and selections",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "createTask",
+          "args": [{"project": "p1", "objective": ""}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for createTask"}}
+        },
+        {
+          "caller": "a",
+          "method": "createTask",
+          "args": [{"project": "p1", "objective": "x", "extra": false}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for createTask"}}
+        },
+        {
+          "caller": "a",
+          "method": "createTask",
+          "args": [{"project": "p1", "objective": "x", "checks": [{"argv": []}]}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for createTask"}}
+        },
+        {
+          "caller": "a",
+          "method": "createTask",
+          "args": [{"project": "p1", "objective": "x", "checks": [{"argv": ["go"], "max_output_bytes": "10"}]}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for createTask"}}
+        },
+        {
+          "caller": "a",
+          "method": "snapshot",
+          "args": ["missing", {"untracked": [], "include_sensitive": [], "include_changes": 1}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for snapshot"}}
+        }
+      ]
+    },
+    {
+      "name": "Malformed refine, secret acknowledgements and commit",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "refine",
+          "args": ["t1", 1, {"backend": "codex", "model": "", "effort": "", "mode": "readonly", "timeout": "1m30s", "max_turns": 2}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for refine"}}
+        },
+        {
+          "caller": "a",
+          "method": "refine",
+          "args": ["t1", 1, {"backend": "codex", "model": "", "effort": "", "mode": "readonly", "timeout": "1m30s", "max_turns": 2, "acknowledge_provider_changes": true, "extra": true}],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for refine"}}
+        },
+        {
+          "caller": "a",
+          "method": "accept",
+          "args": ["t1", 1, "ABCDEF0123ABCDEF0123ABCDEF0123ABCDEF0123", 0, []],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for accept"}}
+        },
+        {
+          "caller": "a",
+          "method": "accept",
+          "args": ["t1", 1, "abcdef0123abcdef0123abcdef0123abcdef0123", 0, [{"finding": "bad/id", "kind": "test"}]],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for accept"}}
+        },
+        {
+          "caller": "a",
+          "method": "accept",
+          "args": ["t1", 1, "abcdef0123abcdef0123abcdef0123abcdef0123", 0, [{"finding": "f1", "kind": "real", "reason": "bad\u0000reason"}]],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for accept"}}
+        }
+      ]
+    },
+    {
+      "name": "Malformed commit path and finding",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "files",
+          "args": ["t1", "src/bad\u0000name"],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for files"}}
+        },
+        {
+          "caller": "a",
+          "method": "files",
+          "args": ["t1", "good", "tip"],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for files"}}
+        },
+        {
+          "caller": "a",
+          "method": "addFinding",
+          "args": ["t1", " \t\n"],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for addFinding"}}
+        },
+        {
+          "caller": "a",
+          "method": "addFinding",
+          "args": ["t1", 1],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "malformed arguments for addFinding"}}
+        }
+      ]
+    },
+    {
+      "name": "Successful HTTP status with a non-JSON answer",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "getTask",
+          "args": ["t1"],
+          "request": {"method": "GET", "path": "/v1/tasks/t1", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "text": "not JSON"},
+          "result": {"ok": false, "error": {"code": "bad_response", "status": 0, "message": "adad's answer is not JSON"}}
+        }
+      ]
+    },
+    {
+      "name": "Subscriptions are local and scoped to their caller",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "unsubscribe",
+          "args": ["sub"],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "no subscription sub for this sender"}}
+        },
+        {
+          "caller": "a",
+          "method": "subscribe",
+          "args": ["sub", "a1"],
+          "local": {"ok": true, "value": null},
+          "stream": {"opened": ["a1"], "closed": []}
+        },
+        {
+          "caller": "a",
+          "method": "subscribe",
+          "args": ["sub", "a1"],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "subscription sub is already open"}}
+        },
+        {
+          "caller": "b",
+          "method": "unsubscribe",
+          "args": ["sub"],
+          "local": {"ok": false, "error": {"code": "malformed_call", "status": 0, "message": "no subscription sub for this sender"}}
+        },
+        {
+          "caller": "b",
+          "method": "subscribe",
+          "args": ["sub", "a2"],
+          "local": {"ok": true, "value": null},
+          "stream": {"opened": ["a2"], "closed": []}
+        },
+        {
+          "caller": "a",
+          "method": "unsubscribe",
+          "args": ["sub"],
+          "local": {"ok": true, "value": null},
+          "stream": {"opened": [], "closed": ["a1"]}
+        },
+        {
+          "caller": "b",
+          "method": "unsubscribe",
+          "args": ["sub"],
+          "local": {"ok": true, "value": null},
+          "stream": {"opened": [], "closed": ["a2"]}
+        }
+      ]
+    },
+    {
+      "name": "Finding JSON escapes lone UTF-16 surrogates",
+      "steps": [
+        {
+          "caller": "a",
+          "method": "addFinding",
+          "args": ["t1", "high \ud800 low \udc00 pair 𐐷"],
+          "request": {"method": "POST", "path": "/v1/tasks/t1/findings", "headers": {"Accept": "application/json", "Content-Type": "application/json", "If-Match": null, "Idempotency-Key": {"$match": "uuid", "bind": "finding"}}, "body": {"body": "high \ud800 low \udc00 pair 𐐷"}, "bodyText": "{\"body\":\"high \\ud800 low \\udc00 pair 𐐷\"}"},
+          "response": {"status": 201, "headers": {"Content-Type": "application/json"}, "json": {"id": "f1"}},
+          "result": {"ok": true, "value": {"id": "f1"}}
+        }
+      ]
+    }
+  ]
+}

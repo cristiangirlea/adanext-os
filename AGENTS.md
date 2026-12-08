@@ -26,6 +26,8 @@ taking a slice, and don't reopen a recorded decision.
 | `client-node/` | The Node client both shells share (private, built from source): `adad`'s lifecycle and endpoint, the SSE client, and the dispatcher that checks a call against the shell's allowlist and forwards it as its /v1 request. |
 | `vscode/` | The VS Code extension, a local client of `adad` (M4c): it connects to the running one or starts the binary the user's `adanext.coordinatorPath` names, and carries the shared client and the built UI, which "Ada: Open" shows in a webview on the `"editor"` channel with no network of its own. The panel imports one of the workspace's own folders, picked in VS Code; the palette starts (readonly first), cancels and follows tasks, and opens a task's changes in VS Code's diff view from a read-only file system that reads Ada's clone through `adad`; the status bar shows the followed task. `scripts/check.sh` packs a `.vsix`, never publishes it, and `scripts/test-vscode.sh` runs it in VS Code's test host against a real `adad` and the fake engine. |
 | `desktop/` | The Electron shell: main (the bridge, which checks the sender and hands calls to the shared dispatcher, and the native dialogs) and preload (over the UI's `bridgeApi`). Versions are pinned. End-to-end tests in `desktop/e2e/` run the real window against a real `adad` and the fake engine. |
+| `jetbrains/` | The pinned Gradle build and the Kotlin client of `adad` for the JetBrains plugin (M4e), covering location, endpoint and handshake, calls, the event stream and the editor's dispatcher. |
+| `clients/` | The shared editor contract file run by the Node and Kotlin clients' tests. |
 | `scripts/check.sh` | Everything CI runs, in order. |
 | `scripts/live-demo.sh` | The opt-in live demonstration through the app (`ADANEXT_LIVE=1`, never in CI): `desktop/e2e/live/`. |
 | `scripts/test-hooks.sh` | Tests for the two Claude hooks, run by `check.sh`. |
@@ -38,7 +40,8 @@ Planned, not yet present: `cmd/ada-guest` (M5).
 
 ## Build and test
 
-Go as pinned in `go.mod`; Node as pinned in `desktop/.nvmrc`. CI runs `bash scripts/check.sh`;
+Go as pinned in `go.mod`; Node as pinned in `desktop/.nvmrc`. The JetBrains client requires
+Temurin JDK 21 (21.0.13.1+2, as pinned in `.github/workflows/ci.yml`). CI runs `bash scripts/check.sh`;
 run the same before a pull request (`/check` does):
 
 ```bash
@@ -51,7 +54,8 @@ Electron isolation), a syntax check of every script, the hook tests, `npm ci --i
 `client-node/`, `desktop/`, `ui/` and `vscode/`, the UI themes' contrast check (`ui/scripts/contrast.mjs`),
 and in each a typecheck and Vitest (`--maxWorkers=2`), then a build in `ui/`, `desktop/` and `vscode/` (in
 `ui/`, then a check of the built page, `ui/scripts/check-dist.mjs`; in `vscode/`, a packed `.vsix`
-and a check of what it holds), the desktop's end-to-end tests and the extension's host tests. The owner's Windows PC has no cgo: there, `-race` is left to CI.
+and a check of what it holds), the desktop's end-to-end tests, the extension's host tests, and
+`scripts/test-jetbrains.sh` for the Kotlin client. The owner's Windows PC has no cgo: there, `-race` is left to CI.
 
 The repository is public (since 2026-10-13, MIT), so CI runs on GitHub's runners, free for public
 repositories: pull requests on `ubuntu-latest`, pushes to `main` on `ubuntu-latest` and

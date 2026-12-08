@@ -4,3 +4,6 @@
 *.sh text eol=lf
 *.png binary
 *.ico binary
+jetbrains/gradlew text eol=lf
+jetbrains/gradlew.bat text eol=crlf
+*.jar binary
