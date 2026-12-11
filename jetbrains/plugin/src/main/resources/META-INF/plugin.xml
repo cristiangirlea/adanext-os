@@ -1,0 +1,13 @@
+<idea-plugin>
+  <id>si.adanext</id>
+  <name>AdaNext OS</name>
+  <vendor>AdaNext</vendor>
+  <description>Shows the connection status of the local AdaNext coordinator and starts it from an application-level path.</description>
+  <depends>com.intellij.modules.platform</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <postStartupActivity implementation="si.adanext.plugin.ConnectOnProjectOpen"/>
+    <statusBarWidgetFactory id="AdaCoordinator" implementation="si.adanext.plugin.CoordinatorWidgetFactory"/>
+    <applicationConfigurable id="si.adanext.coordinator" displayName="Ada"
+                             instance="si.adanext.plugin.CoordinatorConfigurable"/>
+  </extensions>
+</idea-plugin>

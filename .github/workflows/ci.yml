@@ -112,8 +112,8 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('jetbrains/gradle/verification-metadata.xml', 'jetbrains/gradle/wrapper/gradle-wrapper.properties', 'jetbrains/**/*.gradle.kts') }}
-      - name: Electron virtual display
+          key: gradle-${{ runner.os }}-${{ hashFiles('jetbrains/gradle/verification-metadata.xml', 'jetbrains/gradle/wrapper/gradle-wrapper.properties', 'jetbrains/gradle/libs.versions.toml', 'jetbrains/**/*.gradle.kts') }}
+      - name: Test virtual display
         if: needs.changes.outputs.code == 'true' && matrix.os == 'ubuntu-latest'
         run: sudo apt-get update && sudo apt-get install -y xvfb
       # The extension's host tests download the pinned VS Code; keep it between runs.
