@@ -55,3 +55,25 @@ jobs:
           npx playwright install chromium
       - name: everything scripts/check.sh runs
         run: bash scripts/check.sh
+      - name: IDE test logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          cd jetbrains/plugin/build
+          for f in test-results/testUi/*.xml; do
+            echo "===== $f"; grep -v '^\s*$' "$f" | tail -n 300
+          done
+          for f in $(find starter -name idea.log | head -10); do
+            echo "===== $f"; grep -iE "adanext|si\.adanext|coordinator|ERROR" "$f" | tail -n 120
+          done
+      - name: IDE test output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ide-tests
+          path: |
+            jetbrains/plugin/build/starter/**/log/**
+            jetbrains/plugin/build/starter/**/*.png
+            jetbrains/plugin/build/test-results/testUi/**
+          retention-days: 1
+          if-no-files-found: ignore
