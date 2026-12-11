@@ -97,7 +97,7 @@ step "vscode typecheck, tests, build, the .vsix and what it holds"
 step "vscode extension host (real adad, fake engine, one host at a time)"
 bash scripts/test-vscode.sh
 
-step "JetBrains client (real adad, fake engine and fault-injecting endpoint)"
+step "JetBrains client, plugin package, verifier and IDE tests (real adad, fake engine)"
 bash scripts/test-jetbrains.sh
 
 printf '\nall checks passed\n'

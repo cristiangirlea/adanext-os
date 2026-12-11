@@ -81,9 +81,9 @@ class AdaClient internal constructor(
         }
     }
 
-    fun probeCoordinator(): Boolean {
+    fun probeCoordinator(timeoutMs: Long = 500): Boolean {
         try {
-            val tasks = call(Call("GET", "/v1/tasks", limit = listingLimit, timeoutMs = 500))
+            val tasks = call(Call("GET", "/v1/tasks", limit = listingLimit, timeoutMs = timeoutMs))
             if (tasks !is JsonArray) throw BadResponse("not a compatible coordinator task list")
             return true
         } catch (_: AbsentEndpoint) {

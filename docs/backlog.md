@@ -906,7 +906,8 @@ lacks fails a test.
     - finds a running `adad`;
     - starts a stopped one in its state directory, once for two projects opened together;
     - leaves `adad` running after the IDE exits;
-    - in both remote development roles, makes no probe and no launch.
+    - in both remote development roles, makes no probe and no launch (on a licensed machine only,
+      with `ADANEXT_JETBRAINS_REMOTE=1`; CI tests the attempt instead: the 2026-12-11 decision).
   - **The setting** is written to the application's configuration only. A project whose `.idea`
     carries the setting's component with a path changes nothing.
   - **The `.zip`** holds the client and no test probe.

@@ -456,6 +456,21 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	web.useIssuer(newIssuer(issuerConfig{dir: filepath.Join(opts.stateDir, "config", "acme"), store: s, log: stderr}))
 	execution.Listener = web
 	server := &http.Server{Handler: api.New(s, hub, func(*http.Request) (string, error) { return ownerAccount, nil }, execution), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 1 << 20, IdleTimeout: 60 * time.Second}
+	if testEngineFlag {
+		if path := os.Getenv("ADANEXT_TEST_REQUEST_LOG"); path != "" {
+			requestLog, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				fmt.Fprintln(stderr, "adad: open test request log:", err)
+				return 1
+			}
+			defer requestLog.Close()
+			handler := server.Handler
+			server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprintln(requestLog, r.Method)
+				handler.ServeHTTP(w, r)
+			})
+		}
+	}
 	server.RegisterOnShutdown(hub.Close)
 	// Before serving, so the owner's first status read already sees it; a failure only keeps it off.
 	web.start()
