@@ -20,6 +20,12 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   the endpoint before sending anything. It covers calls, the event stream and the editor's
   methods, with the Node client's limits and error codes. One shared contract file now holds the
   editor's calls and their exact requests, and both clients' tests run it (#219).
+- A local JetBrains plugin, built as a `.zip` and not published. It connects to the running `adad`
+  or starts the one the IDE-wide "Ada coordinator path" setting names (or `ADANEXT_ADAD` when the
+  setting is empty; an absolute path either way, never one from a project), leaves it running when
+  the IDE closes, and shows its state in the status bar, where a click retries a failed connection
+  or opens the setting. In remote development neither the backend nor the thin client contacts or
+  starts `adad`, and the status bar says Ada is local only (#222).
 
 ### M4c Editor integration
 
