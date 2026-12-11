@@ -1,0 +1,46 @@
+name: diag linux
+
+# A throwaway branch's run of the JetBrains tests on ubuntu-latest that prints the IDE logs on failure; never merged.
+on:
+  push:
+    branches: [diag/m4e2-linux-split]
+
+permissions:
+  contents: read
+
+jobs:
+  jetbrains:
+    runs-on: ubuntu-latest
+    env:
+      GOFLAGS: -p=4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21.0.13+100000002.0.LTS'
+      - name: Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('jetbrains/gradle/verification-metadata.xml', 'jetbrains/gradle/wrapper/gradle-wrapper.properties', 'jetbrains/gradle/libs.versions.toml', 'jetbrains/**/*.gradle.kts') }}
+      - name: Test virtual display
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+      - name: JetBrains tests
+        run: bash scripts/test-jetbrains.sh
+      - name: IDE logs
+        if: failure()
+        run: |
+          cd jetbrains/plugin/build
+          find starter -maxdepth 7 -type d | head -80
+          for f in $(find starter -name idea.log -o -name '*.txt' -path '*log*' | head -20); do
+            echo "===== $f"; tail -n 150 "$f"
+          done
+          for f in test-results/testUi/*.xml; do
+            echo "===== $f"; grep -v '^\s*$' "$f" | tail -n 400
+          done
