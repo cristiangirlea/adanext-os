@@ -53,6 +53,9 @@ hash=$(sha256sum "$build/fakeengine$suffix")
 export ADANEXT_ENGINE_SHA256="${hash%% *}"
 fixture_ready=1
 unset ADANEXT_ADAD
+if [ "${ADANEXT_JETBRAINS_REMOTE:-}" != "1" ]; then
+  echo "Remote development IDE tests skipped: they need a JetBrains licence on this machine (ADANEXT_JETBRAINS_REMOTE=1 runs them)"
+fi
 if [ "$(uname -s)" = "Linux" ] && { [ "${CI:-}" = "true" ] || [ -z "${DISPLAY:-}" ]; }; then
   xvfb-run -a ./gradlew --no-daemon --dependency-verification strict :plugin:testUi
 else

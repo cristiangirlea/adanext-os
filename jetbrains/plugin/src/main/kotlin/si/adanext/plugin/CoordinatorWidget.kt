@@ -16,10 +16,7 @@ class CoordinatorWidgetFactory : StatusBarWidgetFactory {
 }
 
 private class CoordinatorWidget(private val project: Project) : StatusBarWidget, StatusBarWidget.TextPresentation {
-    private val connection = service<CoordinatorConnection>().also {
-        // The thin client's status bar can be created without running the project startup activity.
-        if (it.status == ConnectionStatus.CHECKING) it.connect()
-    }
+    private val connection = service<CoordinatorConnection>().also { widgetOpened(it.status) { it.connect() } }
 
     override fun ID() = WIDGET_ID
     override fun getPresentation() = this

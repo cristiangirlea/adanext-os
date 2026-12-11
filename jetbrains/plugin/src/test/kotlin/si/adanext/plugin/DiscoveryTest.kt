@@ -130,6 +130,38 @@ class DiscoveryTest {
     }
 
     @Test
+    fun `the connection reads the product mode and a remote role never probes or launches`() {
+        for (mode in listOf(ProductMode.BACKEND, ProductMode.FRONTEND)) {
+            val calls = mutableListOf<String>()
+            val connector = Connector(
+                { it.run() }, { mode },
+                probe = { calls += "probe"; true }, binary = { calls += "binary"; "/bin/adad" },
+                start = { calls += "start" }, refresh = {},
+            )
+            assertEquals(ConnectionStatus.REMOTE, connector.connect().join(), mode.toString())
+            assertEquals(ConnectionStatus.REMOTE, connector.status, mode.toString())
+            assertEquals(emptyList<String>(), calls, mode.toString())
+        }
+        val calls = mutableListOf<String>()
+        val local = Connector(
+            { it.run() }, { ProductMode.MONOLITH },
+            probe = { calls += "probe"; true }, binary = { calls += "binary"; null },
+            start = { calls += "start" }, refresh = {},
+        )
+        assertEquals(ConnectionStatus.CONNECTED, local.connect().join())
+        assertEquals(listOf("probe"), calls)
+    }
+
+    @Test
+    fun `an opened widget connects only while the status is unchecked`() {
+        for (status in ConnectionStatus.entries) {
+            var connects = 0
+            widgetOpened(status) { connects++ }
+            assertEquals(if (status == ConnectionStatus.CHECKING) 1 else 0, connects, status.name)
+        }
+    }
+
+    @Test
     fun `a widget click retries a failed connection and otherwise opens settings`() {
         for (status in ConnectionStatus.entries) {
             val actions = mutableListOf<String>()

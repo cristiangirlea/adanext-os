@@ -23,6 +23,11 @@ internal fun resolveBinary(setting: String?, environment: String?, windows: Bool
 
 internal fun isLocalMode(mode: ProductMode): Boolean = mode == ProductMode.MONOLITH
 
+internal fun widgetOpened(status: ConnectionStatus, connect: () -> Unit) {
+    // The thin client's status bar can be created without running the project startup activity.
+    if (status == ConnectionStatus.CHECKING) connect()
+}
+
 internal fun widgetClick(status: ConnectionStatus, retry: () -> Unit, openSettings: () -> Unit) {
     if (status == ConnectionStatus.FAILED) retry() else openSettings()
 }

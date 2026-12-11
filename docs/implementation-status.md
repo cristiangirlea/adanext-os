@@ -2812,6 +2812,27 @@ and host scenarios. This covers M4c.1 to M4c.5 as their evidence sections above 
   Reason: the IDE gets the editor's methods and nothing more, through a client that is checked
   against the same cases as the Node one. Nothing a project or a synced setting holds can choose
   what the plugin starts.
+- **2026-12-11, M4e.2: the remote development IDE tests need a JetBrains licence (#92, PR #222).**
+  The 2026-12-07 entry planned every plugin IDE test under Xvfb on Linux CI. The two split-mode
+  tests (backend and thin client) cannot run there.
+  - **Why.** The thin client shows a modal activation dialog on a machine without a JetBrains
+    licence. The plugin itself works there (the status bar reads "Ada: Local only"), but the dialog
+    keeps Starter's Driver off the IDE until the run times out. This was seen on `ubuntu-latest`
+    and in a local Linux container. A machine with a licence shows no dialog. The IDE on its own
+    needs no licence, so the other IDE tests still run on CI.
+  - CI cannot hold a paid licence, and the activation check is not to be worked around.
+  - **What changes.** The two tests run only with `ADANEXT_JETBRAINS_REMOTE=1`, on a machine with a
+    licence, never in CI. `scripts/test-jetbrains.sh` says so when it skips them.
+  - **What CI covers instead.** JVM tests of the attempt itself (`Connector`):
+    - a backend or thin-client product mode reads as remote, with no probe, binary lookup or launch;
+    - the widget connects on creation only while the status reads "Checking", joining any attempt
+      already running.
+
+    What is left only to the opt-in run is the platform reporting its product mode, and the
+    plugin loading in each role.
+
+  Reason: the criterion stays tested in a real IDE wherever a licence exists, and CI tests
+  everything the plugin decides without one.
 
 ## Owner actions pending
 

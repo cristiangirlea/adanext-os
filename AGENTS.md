@@ -57,7 +57,7 @@ and in each a typecheck and Vitest (`--maxWorkers=2`), then a build in `ui/`, `d
 `ui/`, then a check of the built page, `ui/scripts/check-dist.mjs`; in `vscode/`, a packed `.vsix`
 and a check of what it holds), the desktop's end-to-end tests, the extension's host tests, and
 `scripts/test-jetbrains.sh` for the Kotlin client tests, plugin `.zip` build and contents check, Plugin Verifier,
-and headful IDE tests (under Xvfb on Linux). The owner's Windows PC has no cgo: there, `-race` is left to CI.
+and headful IDE tests (under Xvfb on Linux). Its two remote development tests need a JetBrains licence on the machine, so they run only with `ADANEXT_JETBRAINS_REMOTE=1`, never in CI. The owner's Windows PC has no cgo: there, `-race` is left to CI.
 
 The repository is public (since 2026-10-13, MIT), so CI runs on GitHub's runners, free for public
 repositories: pull requests on `ubuntu-latest`, pushes to `main` on `ubuntu-latest` and

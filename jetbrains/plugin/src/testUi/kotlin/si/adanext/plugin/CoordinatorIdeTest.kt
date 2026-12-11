@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.junit.jupiter.api.io.TempDir
 import si.adanext.client.AdaClient
 import si.adanext.client.Call
@@ -148,10 +149,13 @@ class CoordinatorIdeTest {
         }
     }
 
+    // The thin client needs a JetBrains licence on the machine; without one a modal activation dialog blocks it.
     @Test
+    @EnabledIfEnvironmentVariable(named = "ADANEXT_JETBRAINS_REMOTE", matches = "1")
     fun `remote development backend makes no coordinator request`() = assertRemoteOnly("backend", RdTarget.BACKEND)
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "ADANEXT_JETBRAINS_REMOTE", matches = "1")
     fun `remote development frontend makes no coordinator request`() = assertRemoteOnly("frontend", RdTarget.FRONTEND)
 
     private fun assertRemoteOnly(role: String, target: RdTarget) {
