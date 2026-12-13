@@ -6,6 +6,8 @@ import { ChecksView } from "./Checks";
 import { ErrorLine, shown, type Shown } from "./errors";
 import { FilesView } from "./Files";
 import { ExperienceCard } from "./ExperienceCard";
+import { RecentWork } from "./RecentWork";
+import { selection } from "./brief";
 
 // The work area beside the task: Changes, Checks and Files of the selected task, each read from
 // adad when its tab is shown and read again when the task moves on. Preview waits for M5.
@@ -50,11 +52,12 @@ function useRead<T>(read: (() => Promise<T>) | null, key: string): Loaded<T> {
 // experience is false in the browser: the card reads the coordinator's own ledger, which stays local.
 export function WorkArea({ client, task, onChanges, experience = true }: { client: AdaClient; task: Task | null; onChanges?: (changes: Changes | null) => void; experience?: boolean }) {
   const [tab, setTab] = useState<Tab>("changes");
+  const [checksRead, setChecksRead] = useState(0);
   const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
   const commit = task?.attempt?.tested_commit ?? "";
-  const key = task ? `${task.id}:${task.revision}:${commit}` : "";
+  const key = task ? selection(task) : "";
   const changes = useRead<Changes>(task && tab === "changes" && commit ? () => client.changes(task.id) : null, `${tab}:${key}`);
-  const checks = useRead<CheckResult[]>(task && tab === "checks" ? () => client.checks(task.id) : null, `${tab}:${key}`);
+  const checks = useRead<CheckResult[]>(task && tab === "checks" ? () => client.checks(task.id) : null, `${tab}:${key}:${checksRead}`);
   // The review binds the changes the reviewer last read here (their commit and generation).
   const shownChanges = changes.state === "ok" ? changes.value : null;
   useEffect(() => {
@@ -73,6 +76,12 @@ export function WorkArea({ client, task, onChanges, experience = true }: { clien
     const id = tabs[next]!.id;
     setTab(id);
     buttons.current[id]?.focus();
+  };
+
+  const openChecks = () => {
+    if (tab === "checks") setChecksRead(n => n + 1);
+    setTab("checks");
+    buttons.current.checks?.focus();
   };
 
   const body = () => {
@@ -119,6 +128,7 @@ export function WorkArea({ client, task, onChanges, experience = true }: { clien
         ))}
       </div>
       <div className="work-panel" id="work-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
+        {task && <RecentWork key={`${tab}:${key}`} visibleChecks={tab === "checks" && checks.state === "ok" ? checks.value : undefined} client={client} task={task} openChecks={openChecks} />}
         {body()}
       </div>
     </section>

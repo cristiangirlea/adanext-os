@@ -92,6 +92,7 @@ export type CheckState = "running" | "passed" | "failed" | "timed_out" | "killed
 export interface CheckBaseline {
   id: string;
   snapshot?: string;
+  bound_commit?: string;
   state: CheckState;
   exit_code?: number;
   tested_commit: string;

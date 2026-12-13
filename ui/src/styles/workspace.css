@@ -159,6 +159,15 @@ button.tab[aria-selected="true"] {
   padding: var(--space-3);
 }
 
+.recent-work {
+  margin-bottom: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.recent-work summary {
+  padding-block: var(--space-1);
+  cursor: pointer;
+}
+
 /* Changes. */
 .changes-head {
   display: flex;
