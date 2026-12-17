@@ -677,10 +677,16 @@ func TestClosingTheListenerDoesNotWaitOnAHangingProviderForEachDueCleanup(t *tes
 	f.i.runDue(bg)
 	timers := newFakeTimers(f.clock)
 	f.i.after = timers.after
+	// Ensure one wake is queued before startup. The first timer is armed before
+	// the loop consumes it. Only the second wait leaves us free to stage all
+	// three cleanups without a pass racing the fake provider setup.
+	f.i.wake()
 	f.l.startIssuance()
-	// Past the start's reconciliation: the loop waits for its next pass.
-	waitFor(t, func() bool { return timers.waiting() >= 1 })
+	waitFor(t, func() bool { return timers.armedCount() >= 2 })
 	dueCleanups(t, f)
+	if open := f.openIntents(t); len(open) != 3 {
+		t.Fatalf("before waking the issuer: got %d pending cleanups, want 3", len(open))
+	}
 	f.i.wake()
 	waitHanging(t, f)
 	start := time.Now()
