@@ -50,7 +50,8 @@ internal fun findOrStart(
     now: () -> Long = ::clockMs,
     sleep: (Long) -> Unit = Thread::sleep,
 ) {
-    if (probe(minOf(500, timeoutMs))) return
+    val probeTimeoutMs = minOf(handshakeTimeoutMs, timeoutMs)
+    if (probe(probeTimeoutMs)) return
     val launchDeadline = now() + launchWaitMs
     val exit = launch()
     val log = "its start-up log is ${stateDir.resolve("startup.log")}"
@@ -70,7 +71,7 @@ internal fun findOrStart(
             throw IOException("timed out waiting for adad to start; $log")
         }
         try {
-            if (probe(minOf(500, remaining))) return
+            if (probe(minOf(probeTimeoutMs, remaining))) return
         } catch (error: RequestTimeout) {
             last = error
         }

@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { call, endpoint, findOrStart, ownerOnlyDirectory, ownerOnlyToken, probeCoordinator } from "./adad";
 import { openEventStream } from "./sse";
 
-async function peer(mode: string) {
+async function peer(mode: string, beforeProof?: () => void) {
   const stateDir = await mkdtemp(path.join(os.tmpdir(), "ada-auth-"));
   await mkdir(path.join(stateDir, "run"));
   const key = randomBytes(32);
@@ -27,11 +27,10 @@ async function peer(mode: string) {
     let input = "";
     let timer: ReturnType<typeof setInterval> | undefined;
     socket.on("close", () => { sockets.delete(socket); clearInterval(timer); });
-    if (mode === "silent") return;
-    if (mode === "trickle") { timer = setInterval(() => socket.write("a"), 20); return; }
     socket.on("data", (chunk) => {
       if (authenticated) {
         payload += chunk.toString();
+        if ((mode === "slow" || mode === "good") && payload.includes("\r\n\r\n")) socket.end("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]");
         if (mode === "http-trickle" && !timer) {
           socket.write("HTTP/1.1 200 OK\r\nX-Trickle: ");
           timer = setInterval(() => socket.write("a"), 20);
@@ -44,21 +43,101 @@ async function peer(mode: string) {
       if (!match) { socket.destroy(); return; }
       nonces.push(match[1]!);
       authenticated = true;
+      if (mode === "silent") return;
+      if (mode === "trickle") { timer = setInterval(() => socket.write("a"), 20); return; }
+      if (mode === "eof") { socket.end(); return; }
       if (mode === "malformed") {
         socket.write(Buffer.concat([Buffer.alloc(64, 0xe1), Buffer.from("\n")]));
         return;
       }
       const proof = createHmac("sha256", mode === "wrong" ? randomBytes(32) : key).update("adanext-endpoint-v1").update(Buffer.from(match[1]!, "hex")).digest("hex");
-      socket.write(proof + "\n");
+      beforeProof?.();
+      if (mode === "slow") timer = setTimeout(() => socket.write(proof + "\n"), 750);
+      else socket.write(proof + "\n");
     });
   });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(socketPath, resolve); });
-  return { config, socketPath, nonces, payload: () => payload, close: async () => {
+  return { config, socketPath, nonces, payload: () => payload, connected: () => sockets.size, close: async () => {
     for (const socket of sockets) socket.destroy();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(stateDir, { recursive: true, force: true });
   } };
 }
+
+it("accepts a slow valid proof on the default probe without a second connection", async () => {
+  const fake = await peer("slow");
+  try {
+    await expect(probeCoordinator(fake.socketPath)).resolves.toBe(true);
+    expect(fake.nonces.length).toBe(1);
+    expect(fake.payload()).toMatch(/^GET \/v1\/tasks /);
+  } finally { await fake.close(); }
+});
+
+for (const mode of ["good", "wrong"]) {
+  it(`rejects a late ${mode} proof even when the timer has not run yet`, async () => {
+    // Let the socket callback run first, with monotonic time already past the caller's deadline.
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    const fake = await peer(mode, () => clock.mockReturnValue(1_001));
+    const spawn = vi.fn(async () => ({ exited: new Promise<never>(() => {}) }));
+    const probe = vi.fn(probeCoordinator).mockResolvedValueOnce(false);
+    try {
+      await expect(findOrStart(fake.config, fake.socketPath, { probe, spawn, now: Date.now, sleep: async () => { throw new Error("unexpected retry"); } }, 1_000))
+        .rejects.toMatchObject({ code: "endpoint_handshake_timeout" });
+      expect(probe).toHaveBeenCalledTimes(2);
+      expect(spawn).toHaveBeenCalledOnce();
+      expect(fake.nonces).toHaveLength(1);
+      await vi.waitFor(() => expect(fake.connected()).toBe(0));
+      expect(fake.payload()).toBe("");
+    } finally { clock.mockRestore(); await fake.close(); }
+  });
+}
+
+it("reports an absent listener even when its state directory is gone", async () => {
+  const fake = await peer("good");
+  await fake.close();
+  await expect(probeCoordinator(fake.socketPath)).resolves.toBe(false);
+});
+
+it("still launches on an absent listener reported before an overdue timer runs", async () => {
+  const fake = await peer("good");
+  await fake.close();
+  const spawn = vi.fn(async () => ({ exited: new Promise<never>(() => {}) }));
+  const probe = vi.fn(probeCoordinator).mockResolvedValue(true).mockImplementationOnce(probeCoordinator);
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const discovery = findOrStart(fake.config, fake.socketPath, { probe, spawn, now: Date.now, sleep: async () => { throw new Error("unexpected retry"); } });
+    clock.mockReturnValue(5_001);
+    await discovery;
+    expect(await probe.mock.results[0]!.value).toBe(false);
+    expect(spawn).toHaveBeenCalledOnce();
+    expect(probe).toHaveBeenCalledTimes(2);
+  } finally { clock.mockRestore(); }
+});
+
+it("stops on a handshake timeout even after launching once", async () => {
+  const fake = await peer("silent");
+  const spawn = vi.fn(async () => ({ exited: new Promise<never>(() => {}) }));
+  const probe = vi.fn(probeCoordinator).mockResolvedValueOnce(false);
+  try {
+    await expect(findOrStart(fake.config, fake.socketPath, { probe, spawn, now: Date.now, sleep: async () => { throw new Error("unexpected retry"); } }, 200))
+      .rejects.toMatchObject({ code: "endpoint_handshake_timeout" });
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(spawn).toHaveBeenCalledOnce();
+    expect(fake.payload()).toBe("");
+  } finally { await fake.close(); }
+});
+
+it("refuses EOF before proof without sending HTTP or launching", async () => {
+  const fake = await peer("eof");
+  const spawn = vi.fn(async () => ({ exited: new Promise<never>(() => {}) }));
+  try {
+    await expect(findOrStart(fake.config, fake.socketPath, { probe: probeCoordinator, spawn, now: Date.now, sleep: async () => {} }))
+      .rejects.toMatchObject({ code: "endpoint_authentication_failed" });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(fake.payload()).toBe("");
+    expect(fake.nonces.length).toBe(1);
+  } finally { await fake.close(); }
+});
 
 it("refuses a real wrong-key endpoint before HTTP and never spawns, including SSE", async () => {
   const fake = await peer("wrong");
@@ -91,10 +170,15 @@ for (const mode of ["silent", "trickle", "http-silent", "http-trickle"]) {
     const spawn = vi.fn(async () => ({ exited: new Promise<never>(() => {}) }));
     const start = Date.now();
     try {
-      await expect(findOrStart(fake.config, fake.socketPath, { probe: probeCoordinator, spawn, now: Date.now, sleep: async () => {} }, 200)).rejects.toThrow();
+      const error = mode.startsWith("http-")
+        ? { code: "ETIMEDOUT", message: "adad did not answer in time" }
+        : { code: "endpoint_handshake_timeout", message: "endpoint handshake timed out" };
+      await expect(findOrStart(fake.config, fake.socketPath, { probe: probeCoordinator, spawn, now: Date.now, sleep: async () => {} }, 200)).rejects.toMatchObject(error);
       expect(Date.now() - start).toBeLessThan(1000);
       expect(Date.now() - start).toBeGreaterThanOrEqual(100);
       expect(spawn).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(fake.connected()).toBe(0));
+      if (!mode.startsWith("http-")) expect(fake.payload()).toBe("");
     } finally { await fake.close(); }
   });
 }
