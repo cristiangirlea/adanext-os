@@ -7,6 +7,12 @@ import type { BridgeResult, StreamMessage, Task } from "../../ui/src/client/api"
 
 export const followPollMs = 5_000;
 
+const retryableStatuses = new Set([408, 429, 500, 502, 503, 504]);
+
+function retryable(error: { code: string; status: number }): boolean {
+  return (error.status === 0 && error.code === "coordinator_unreachable") || retryableStatuses.has(error.status);
+}
+
 function active(task: Task): boolean {
   return ["preparing", "running", "verifying", "cancel_requested"].includes(task.state) || task.attempt?.state === "pending";
 }
@@ -44,7 +50,7 @@ export function createFollower(deps: {
   subscribe: (attemptId: string, push: (message: StreamMessage) => void) => () => void;
   show: (status: TaskStatus) => void;
 }): Follower {
-  let current: { taskId: string; attempt?: string; close?: () => void; reading?: Promise<void>; again: boolean; timer?: ReturnType<typeof setTimeout> } | undefined;
+  let current: { taskId: string; attempt?: string; close?: () => void; reading?: Promise<void>; again: boolean; retriedOpaque: boolean; timer?: ReturnType<typeof setTimeout> } | undefined;
 
   const stop = () => {
     current?.close?.();
@@ -53,15 +59,28 @@ export function createFollower(deps: {
   };
 
   const read = async (following: NonNullable<typeof current>): Promise<void> => {
+    // The pending poll is replaced by this read. Only its answer can schedule the next one.
+    clearTimeout(following.timer);
+    following.timer = undefined;
     const result = await deps.call("getTask", [following.taskId]);
     if (current !== following) return;
     if (!result.ok) {
       deps.show({ text: "$(tasklist) Ada: task unavailable", tooltip: `${result.error.message}. Click to open Ada.` });
+      // The dispatcher shares these two codes between transient (deadline, truncated reply)
+      // and permanent (failed endpoint proof, invalid JSON) errors. Try once, not forever.
+      const opaque = result.error.status === 0 && ["internal", "bad_response"].includes(result.error.code);
+      if (!opaque) following.retriedOpaque = false;
+      if (retryable(result.error) || (opaque && !following.retriedOpaque)) {
+        following.timer = setTimeout(() => {
+          if (opaque) following.retriedOpaque = true;
+          void refresh(following);
+        }, followPollMs);
+      }
       return;
     }
+    following.retriedOpaque = false;
     const task = result.value as Task;
     deps.show(taskStatus(task));
-    clearTimeout(following.timer);
     following.timer = active(task) ? setTimeout(() => void refresh(following), followPollMs) : undefined;
     const attempt = task.attempt?.id;
     if (attempt && attempt !== following.attempt) {
@@ -74,6 +93,7 @@ export function createFollower(deps: {
   };
 
   const refresh = (following: NonNullable<typeof current>): Promise<void> => {
+    if (current !== following) return Promise.resolve();
     if (following.reading) {
       following.again = true;
       return following.reading;
@@ -91,7 +111,7 @@ export function createFollower(deps: {
   return {
     async follow(taskId) {
       stop();
-      const following = { taskId, again: false };
+      const following = { taskId, again: false, retriedOpaque: false };
       current = following;
       await refresh(following);
     },

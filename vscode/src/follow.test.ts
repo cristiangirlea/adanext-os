@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BridgeResult, StreamMessage, Task } from "../../ui/src/client/api";
+import { createDispatcher, editorMethods } from "../../client-node/src/dispatcher";
+import { json, listenFake, until } from "../../client-node/src/test/fakeAdad";
 import { createFollower, followPollMs, taskStatus } from "./follow";
 
 // The status bar's task: the one the user last started or opened in this window, read again from
@@ -21,8 +23,11 @@ describe("the task's status text", () => {
   });
 });
 
+type FailedRead = Extract<BridgeResult<unknown>, { ok: false }>;
+const transient: FailedRead = { ok: false, error: { code: "coordinator_unreachable", status: 0, message: "temporary connection failure" } };
+
 function harness() {
-  const states: Task[] = [];
+  const states: (Task | FailedRead)[] = [];
   const shown: string[] = [];
   const streams: { attempt: string; push: (m: StreamMessage) => void; closed: boolean }[] = [];
   let reads = 0;
@@ -33,7 +38,7 @@ function harness() {
       reads++;
       await gate;
       const next = states.shift();
-      return next ? { ok: true, value: { ...next, id: args[0] } } : { ok: false, error: { code: "not_found", status: 404, message: "no such task" } };
+      return next ? ("ok" in next ? next : { ok: true, value: { ...next, id: args[0] } }) : { ok: false, error: { code: "not_found", status: 404, message: "no such task" } };
     },
     subscribe: (attempt, push) => {
       const s = { attempt, push, closed: false };
@@ -132,6 +137,160 @@ describe("following a task", () => {
     await vi.advanceTimersByTimeAsync(followPollMs * 3);
     expect(h.reads()).toBe(3);
   });
+
+  it.each([
+    transient,
+    { ok: false, error: { code: "internal", status: 0, message: "read timed out" } } satisfies FailedRead,
+    { ok: false, error: { code: "bad_response", status: 0, message: "read was cut short" } } satisfies FailedRead,
+    { ok: false, error: { code: "busy", status: 503, message: "retry later" } } satisfies FailedRead,
+  ])("recovers from $error.code on the next poll without a stream event, then stops", async (failure) => {
+    vi.useFakeTimers();
+    const h = harness();
+    h.states.push(task("running", { id: "a1", state: "running" }), failure, task("verifying"), task("accepted"));
+    await h.follower.follow("t1");
+    await vi.advanceTimersByTimeAsync(followPollMs);
+    expect(h.shown.at(-1)).toBe("$(tasklist) Ada: task unavailable");
+    await vi.advanceTimersByTimeAsync(followPollMs - 1);
+    expect(h.reads()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.shown.at(-1)).toBe("$(tasklist) Ada: verifying");
+    await vi.advanceTimersByTimeAsync(followPollMs);
+    expect(h.shown.at(-1)).toBe("$(tasklist) Ada: accepted");
+    await vi.advanceTimersByTimeAsync(followPollMs * 3);
+    expect(h.reads()).toBe(4);
+  });
+
+  it.each([401, 403, 404])("stops automatic reads on a permanent %i refusal", async (status) => {
+    vi.useFakeTimers();
+    const h = harness();
+    h.states.push(task("running", { id: "a1", state: "running" }), { ok: false, error: { code: "refused", status, message: "refused" } });
+    await h.follower.follow("t1");
+    // A stream read fails before the already armed poll fires.
+    h.streams[0]!.push(event);
+    await settle();
+    expect(h.shown.at(-1)).toBe("$(tasklist) Ada: task unavailable");
+    await vi.advanceTimersByTimeAsync(followPollMs * 3);
+    expect(h.reads()).toBe(2);
+  });
+
+  it.each(["switch", "dispose"])("cancels the scheduled retry when asked to %s", async (action) => {
+    vi.useFakeTimers();
+    const h = harness();
+    h.states.push(task("running", { id: "a1", state: "running" }), transient);
+    await h.follower.follow("t1");
+    await vi.advanceTimersByTimeAsync(followPollMs);
+    expect(vi.getTimerCount()).toBe(1);
+    if (action === "switch") {
+      h.states.push(task("accepted"));
+      await h.follower.follow("t2");
+    } else {
+      h.follower.dispose();
+    }
+    await vi.advanceTimersByTimeAsync(followPollMs * 3);
+    expect(h.reads()).toBe(action === "switch" ? 3 : 2);
+    expect(h.streams[0]!.closed).toBe(true);
+    h.streams[0]!.push(event);
+    await settle();
+    expect(h.reads()).toBe(action === "switch" ? 3 : 2);
+  });
+
+  it("does not start another timer or read while the retry is in flight", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    h.states.push(task("running"), transient, task("accepted"));
+    await h.follower.follow("t1");
+    await vi.advanceTimersByTimeAsync(followPollMs);
+    let release = () => {};
+    h.hold(new Promise<void>((resolve) => { release = resolve; }));
+    await vi.advanceTimersByTimeAsync(followPollMs * 3);
+    expect(h.reads()).toBe(3);
+    expect(vi.getTimerCount()).toBe(0);
+    release();
+    await settle();
+    expect(h.shown.at(-1)).toBe("$(tasklist) Ada: accepted");
+  });
+
+  it.each(["internal", "bad_response", "method_refused"])("does not keep polling on repeated opaque or refused failure %s", async (code) => {
+    vi.useFakeTimers();
+    const h = harness();
+    const failure: FailedRead = { ok: false, error: { code, status: 0, message: "no task answer" } };
+    h.states.push(task("running"), failure, failure);
+    await h.follower.follow("t1");
+    await vi.advanceTimersByTimeAsync(followPollMs * 5);
+    expect(h.reads()).toBe(code === "method_refused" ? 2 : 3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(["switch", "dispose"])("a transient answer arriving after %s does not arm a poll", async (action) => {
+    vi.useFakeTimers();
+    const h = harness();
+    h.states.push(task("running"));
+    await h.follower.follow("t1");
+    let release = () => {};
+    h.hold(new Promise<void>((resolve) => { release = resolve; }));
+    h.states.push(transient, task("accepted"));
+    const pending = h.follower.refresh();
+    if (action === "switch") {
+      const following = h.follower.follow("t2");
+      release();
+      await following;
+    } else {
+      h.follower.dispose();
+      release();
+    }
+    await pending;
+    await vi.advanceTimersByTimeAsync(followPollMs * 3);
+    expect(h.reads()).toBe(action === "switch" ? 3 : 2);
+    expect(h.shown).not.toContain("$(tasklist) Ada: task unavailable");
+  });
+  it("keeps the delayed retry after both a refresh and its coalesced read fail", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const failure: FailedRead = { ok: false, error: { code: "bad_response", status: 0, message: "no task answer" } };
+    h.states.push(task("running"), failure, failure, task("accepted"));
+    await h.follower.follow("t1");
+    let release = () => {};
+    h.hold(new Promise<void>((resolve) => { release = resolve; }));
+    const refresh = h.follower.refresh();
+    void h.follower.refresh();
+    release();
+    await refresh;
+    expect(h.reads()).toBe(3);
+    await vi.advanceTimersByTimeAsync(followPollMs);
+    expect(h.shown.at(-1)).toBe("$(tasklist) Ada: accepted");
+    expect(h.reads()).toBe(4);
+  });
+
+  it("recovers from a cut answer through the real dispatcher without a stream", async () => {
+    let count = 0;
+    const fake = await listenFake((_req, res) => {
+      count++;
+      if (count === 1) {
+        res.writeHead(200, { "Content-Type": "application/json", "Content-Length": 1000 });
+        res.end("{");
+        return;
+      }
+      json(res, 200, task("accepted"));
+    });
+    const dispatch = createDispatcher({ socketPath: fake.socketPath, allow: editorMethods });
+    const caller = { id: "editor", push: () => {}, alive: () => true };
+    const seen: string[] = [];
+    const follower = createFollower({
+      call: (method, args) => dispatch.handle(caller, method, args),
+      subscribe: () => { throw new Error("no task attempt means no stream"); },
+      show: (status) => seen.push(status.text),
+    });
+    try {
+      await follower.follow("t1");
+      expect(seen).toEqual(["$(tasklist) Ada: task unavailable"]);
+      await until(() => seen.at(-1) === "$(tasklist) Ada: accepted", "status recovery", followPollMs + 2000);
+      expect(count).toBe(2);
+    } finally {
+      follower.dispose();
+      dispatch.close();
+      await fake.close();
+    }
+  }, 10_000);
 
   it("stops reading a task once another is followed or the follower is disposed", async () => {
     vi.useFakeTimers();
