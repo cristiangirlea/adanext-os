@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { AdaClient, CheckLog, CheckResult } from "../client/api";
 import { Marked } from "../text/Marked";
 import { ErrorLine, shown, type Shown } from "./errors";
+import { hasCommand } from "./brief";
 import { UnsandboxedNotice } from "./TaskForm";
 
 // Check results (M4.2), with the baseline beside each so an old failure reads apart from a new
@@ -21,7 +22,8 @@ const stateNames: Record<string, string> = {
 function verdict(r: CheckResult): string {
   if (r.state === "passed") return "passed";
   if (r.baseline_failure) return "already failing before the task";
-  if (r.new_failure) return "new failure";
+  if (r.new_failure && r.baseline?.state === "passed") return "new failure";
+  if (r.new_failure) return "failure · baseline comparison unknown";
   return stateNames[r.state] ?? r.state;
 }
 
@@ -42,7 +44,7 @@ function CheckItem({ client, taskId, result }: { client: AdaClient; taskId: stri
   };
   const name = result.name || result.definition.argv.join(" ");
   return (
-    <article className="check" data-state={result.state} data-new-failure={result.new_failure || undefined}>
+    <article className="check" data-state={result.state} data-new-failure={(result.new_failure && result.baseline?.state === "passed") || undefined}>
       <header>
         <h4>
           <Marked text={name} />
@@ -103,7 +105,9 @@ export function ChecksView({ client, taskId, results }: { client: AdaClient; tas
   return (
     <div className="checks">
       <UnsandboxedNotice />
-      {results.length === 0 ? <p className="empty">No check has run for this task.</p> : results.map((r) => <CheckItem key={r.id} client={client} taskId={taskId} result={r} />)}
+      {results.length === 0 ? <p className="empty">No check has run for this task.</p> : results.map((r) => hasCommand(r)
+        ? <CheckItem key={r.id} client={client} taskId={taskId} result={r} />
+        : <p key={r.id} className="note note-warn">Missing check command.</p>)}
     </div>
   );
 }

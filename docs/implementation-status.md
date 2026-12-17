@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated 2026-12-07. Statuses: not started, in progress, implemented (code merged), verified
+Updated 2026-12-13. Statuses: not started, in progress, implemented (code merged), verified
 (evidence below names the revision, commands and results). The plan is `docs/plan.md`; the slices
 are in `docs/backlog.md`.
 
@@ -16,10 +16,24 @@ are in `docs/backlog.md`.
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
 | M4e Editor integration, JetBrains | not started | Five slices in `docs/backlog.md` (decisions log, 2026-12-07, #92) | M4e.1 the Kotlin client and its build |
 | M5 VMware execution | not started | | Packer and VM storage location, see below |
-| M6 Resume intelligence | not started | The citation support check in `docs/backlog.md` (#133; #131 open) | |
+| M6 Resume intelligence | in progress | Recent work preview (#225, part of #131) | The remaining citation checks in `docs/backlog.md` (#133) |
 | M7 Review and integration | not started | The export's secret scan in `docs/backlog.md` (#130, decisions log, 2026-11-06) | |
 | M8 Recovery and routing | not started | | |
 | M9 Packaging and dogfood | not started | | |
+
+## M6 preview scope (#225)
+
+Opening Recent work reads the selected task in its project. It shows the newest attempt
+and its check records as of that read. The coordinator marks results against the branch tip.
+The preview withholds totals and suggestions if the records are incomplete, stale or disagree.
+Expand each record to inspect its ID and outcome. Command arguments stay out of the preview.
+Changing tabs closes the preview. If the Checks tab and the latest task read disagree,
+the preview withholds its summary. Opening Checks reads results again and can show newer data.
+Reopen Recent work to refresh after an external branch change.
+
+The task API supplies no earlier attempts or check completion times here. There is no search
+across tasks, saved summary, global run history, model, Ada Markdown integration or continuation
+in this slice. Free-text support checks remain open under #131.
 
 ## M0 evidence
 
