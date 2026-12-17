@@ -212,7 +212,9 @@ describe("the checks view", () => {
         taskId="t1"
         results={[
           result({ id: "c1", name: "unit", state: "failed", exit_code: 1, baseline_failure: true, baseline: { id: "b1", state: "failed", tested_commit: "b", output_size: 0, truncated: false, duration_ms: 1 } }),
-          result({ id: "c2", name: "lint", state: "failed", exit_code: 2, new_failure: true, invalidated: true }),
+          result({ id: "c2", name: "lint", state: "failed", exit_code: 2, new_failure: true, invalidated: true, baseline: { id: "b2", state: "passed", tested_commit: "b", output_size: 0, truncated: false, duration_ms: 1 } }),
+          result({ id: "c3", state: "failed", exit_code: 1, new_failure: true }),
+          result({ id: "c4", definition: { argv: [] } }),
         ]}
       />,
     );
@@ -223,6 +225,8 @@ describe("the checks view", () => {
     expect(notice.textContent!.match(/with network/g)).toHaveLength(1);
     expect(screen.getByText("already failing before the task")).toBeTruthy();
     expect(screen.getByText("new failure")).toBeTruthy();
+    expect(screen.getByText("failure · baseline comparison unknown")).toBeTruthy();
+    expect(screen.getByText("Missing check command.")).toBeTruthy();
     expect(screen.getByText(/no longer binds the current commit/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show the log of lint" }));
     await flush();

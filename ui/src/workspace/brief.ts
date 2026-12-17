@@ -1,4 +1,4 @@
-import type { CheckDefinition, Task } from "../client/api";
+import type { CheckDefinition, CheckResult, Task } from "../client/api";
 
 type Brief = { problem: string } | { problem?: never; passed: number; failed: number };
 
@@ -11,6 +11,11 @@ export function selection(task: Task): string {
 // Field order in a JSON object can differ across client adapters.
 function definition(d: CheckDefinition): string {
   return JSON.stringify([d.name, d.argv, d.workdir, d.timeout, d.max_output_bytes, d.env]);
+}
+
+export function hasCommand(row: CheckResult): boolean {
+  const argv = row.definition?.argv;
+  return Array.isArray(argv) && argv.length > 0 && argv.every(arg => typeof arg === "string") && !!argv[0]?.trim();
 }
 
 export function checkBrief(task: Task): Brief {
@@ -26,7 +31,7 @@ export function checkBrief(task: Task): Brief {
   }
   const declared = task.checks ?? [];
   if (declared.length !== rows.length) return { problem: "Missing check definitions or results." };
-  if (rows.some(r => !r.definition?.argv?.length)) return { problem: "Missing check command." };
+  if (rows.some(r => !hasCommand(r))) return { problem: "Missing check command." };
   if (rows.some(r => {
     const expected = declared[r.ord];
     return !expected || definition(expected) !== definition(r.definition);
@@ -38,7 +43,8 @@ export function checkBrief(task: Task): Brief {
   }
   if (rows.some(r => !r.bound_commit || !r.tested_commit)) return { problem: "Missing commit evidence for a check." };
   if (rows.some(r => r.state !== "timed_out" && !Number.isInteger(r.exit_code))) return { problem: "Missing exit code for a reported pass or failure." };
-  for (const { baseline: b } of rows) {
+  const baselines = new Map<string, string>();
+  for (const { baseline: b, definition: d } of rows) {
     if (!b) continue;
     if (!b.id?.trim() || !b.tested_commit?.trim() || b.bound_commit !== b.tested_commit ||
         !b.snapshot || b.snapshot !== task.snapshot ||
@@ -46,6 +52,13 @@ export function checkBrief(task: Task): Brief {
         (b.state !== "timed_out" && (!Number.isInteger(b.exit_code) || (b.state === "passed") !== (b.exit_code === 0)))) {
       return { problem: "Incomplete or inconsistent baseline evidence." };
     }
+    // The coordinator keys a baseline by snapshot and execution semantics, excluding the label.
+    const fingerprint = JSON.stringify([d.argv, d.workdir, d.timeout, d.max_output_bytes, d.env ?? [],
+      b.state, b.exit_code, b.tested_commit, b.duration_ms, b.output_size, b.truncated]);
+    if (baselines.has(b.id) && baselines.get(b.id) !== fingerprint) {
+      return { problem: "Conflicting baseline records share an ID." };
+    }
+    baselines.set(b.id, fingerprint);
   }
   if (rows.some(r => r.invalidated !== false || r.bound_commit !== attempt.tested_commit || r.tested_commit !== attempt.tested_commit)) {
     return { problem: "Stale checks. These results cannot verify the current commit." };

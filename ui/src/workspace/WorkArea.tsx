@@ -128,7 +128,7 @@ export function WorkArea({ client, task, onChanges, experience = true }: { clien
         ))}
       </div>
       <div className="work-panel" id="work-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
-        {task && <RecentWork key={`${tab}:${key}`} visibleChecks={tab === "checks" && checks.state === "ok" ? checks.value : undefined} client={client} task={task} openChecks={openChecks} />}
+        {task && <RecentWork key={`${tab}:${key}`} visibleChanges={tab === "changes" ? shownChanges : null} visibleChecks={tab === "checks" && checks.state === "ok" ? checks.value : undefined} client={client} task={task} openChecks={openChecks} />}
         {body()}
       </div>
     </section>

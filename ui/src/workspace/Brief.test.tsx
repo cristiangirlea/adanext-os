@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import type { CheckResult, Task } from "../client/api";
+import type { Changes, CheckResult, Task } from "../client/api";
 import { FakeClient, makeTask } from "../test/fakeClient";
 import { WorkArea } from "./WorkArea";
 import { checkBrief } from "./brief";
@@ -243,4 +243,73 @@ it("requires complete, consistent evidence at this commit", () => {
   expect(checkBrief(task([pass, { ...fail, new_failure: false, baseline_failure: true }])).problem).toMatch(/Conflicting/);
   expect(checkBrief(task([pass, { ...fail, new_failure: false }])).problem).toMatch(/Conflicting/);
   expect(checkBrief(task([{ ...pass, state: "timed_out", new_failure: true }]))).toEqual({ passed: 0, failed: 1 });
+});
+
+it("reports the observed failure without attributing it to the task when the baseline is missing", async () => {
+  const selected = task([pass, fail]);
+  render(<WorkArea client={new FakeClient([selected])} task={selected} experience={false} />);
+  toggle();
+  expect(await screen.findByText("1 passed · 1 failed")).toBeTruthy();
+  const record = screen.getByText("lint-run").closest("details")!;
+  expect(record.textContent).toContain("Baseline comparison · unknown");
+  expect(record.textContent).not.toContain("New failure · yes");
+});
+
+it("allows baseline reuse only for identical execution and result evidence", () => {
+  const baseline = { id: "shared", snapshot: "snap", state: "passed" as const, exit_code: 0,
+    tested_commit: "b".repeat(40), bound_commit: "b".repeat(40), output_size: 0, truncated: false, duration_ms: 10 };
+  const shared = { ...pass, baseline };
+  const brief = (second: CheckResult) => checkBrief({ ...task([shared, second]), snapshot: "snap" });
+  expect(brief({ ...fail, baseline }).problem).toMatch(/Conflicting baseline/);
+  const same = { ...fail, baseline, definition: { name: "rerun", argv: ["unit"] } };
+  expect(brief(same)).toEqual({ passed: 1, failed: 1 });
+  expect(brief({ ...same, baseline: { ...baseline, duration_ms: 99 } }).problem).toMatch(/Conflicting baseline/);
+});
+
+function changeSet(fields: Partial<Changes>): Changes {
+  return { task: "t1", attempt: "attempt1", base: "b".repeat(40), commit, tip: commit,
+    stale: false, generation: 1, files: [], total: 0, files_truncated: false, bytes_truncated: false,
+    total_capped: false, provider_changes: null, provider_flagged: false, checks: [pass], secrets: null, ...fields };
+}
+
+it("withdraws a displayed pass when Changes later reports a stale commit", async () => {
+  const selected = task();
+  const client = new FakeClient([selected]);
+  let finish!: (value: Changes) => void;
+  client.changes = () => new Promise(resolve => { finish = resolve; });
+  render(<WorkArea client={client} task={selected} experience={false} />);
+  toggle();
+  expect(await screen.findByText("1 passed · 0 failed")).toBeTruthy();
+  await act(async () => finish(changeSet({ stale: true, tip: "new" })));
+  expect(screen.queryByText("1 passed · 0 failed")).toBeNull();
+  expect(screen.queryByText(/Suggested next step/)).toBeNull();
+  expect(screen.getByText(/Changes disagree/)).toBeTruthy();
+});
+
+it.each([{ stale: true }, { task: "other" }, { attempt: "other" }, { commit: "other" },
+  { tip: "other" }, { checks: [{ ...pass, invalidated: true }] }])("reconciles Changes before opening the brief, case %#", async fields => {
+  const selected = task();
+  const client = new FakeClient([selected]);
+  client.changeSets.t1 = changeSet(fields);
+  render(<WorkArea client={client} task={selected} experience={false} />);
+  await screen.findByText("The agent changed no files.");
+  toggle();
+  await screen.findByLabelText("Latest attempt");
+  expect(screen.queryByText(/Suggested next step/)).toBeNull();
+  expect(screen.getByText(/Changes disagree/)).toBeTruthy();
+});
+
+it("accepts matching Changes and refuses a malformed command before opening Checks", async () => {
+  const selected = task();
+  const client = new FakeClient([selected]);
+  client.changeSets.t1 = changeSet({});
+  render(<WorkArea client={client} task={selected} experience={false} />);
+  await screen.findByText("The agent changed no files.");
+  toggle();
+  expect(await screen.findByText("1 passed · 0 failed")).toBeTruthy();
+  toggle();
+  client.getTask = async () => task([{ ...pass, definition: { argv: [] } }]);
+  toggle();
+  expect(await screen.findByText(/Missing check command/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Open checks" })).toBeNull();
 });
