@@ -76,6 +76,9 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
 - The review and the activity keep a readable width in a window narrower than 1100px, as a
   1280px screen at 125% gives: the task list and the work area give way first, down to their
   resize minimums, and a resize handle moves from the width its pane is shown at (#211).
+- The desktop, VS Code and JetBrains now allow up to five seconds by default to check for a
+  running coordinator. They distinguish a handshake timeout from an invalid proof and never
+  start a second coordinator after a handshake timeout (#231).
 
 ## [0.1.0] - 2026-12-01
 
