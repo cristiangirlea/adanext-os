@@ -38,11 +38,85 @@ class AdadTest {
     }
 
     @Test
+    fun `probe accepts a slow valid proof without a second connection`() {
+        val fixture = Fixture(scratch)
+        var connections = 0
+        fixture.fake("good").use {
+            val client = AdaClient(fixture.endpoint) { endpoint, deadline ->
+                connections++
+                val transport = connect(endpoint, deadline)
+                object : Transport by transport {
+                    var first = true
+                    override fun read(data: ByteBuffer, deadline: Deadline): Int {
+                        if (first) {
+                            first = false
+                            Thread.sleep(750)
+                        }
+                        return transport.read(data, deadline)
+                    }
+                }
+            }
+            assertTrue(client.probeCoordinator())
+            assertEquals(1, connections)
+        }
+    }
+
+    @Test
+    fun `probe refuses EOF before proof without sending HTTP`() {
+        val fixture = Fixture(scratch)
+        // Count writes at the transport. Closing a Windows pipe immediately after
+        // the greeting can discard it before the other end gets to read it.
+        val token = Files.write(fixture.state.resolve("adad.token"), ByteArray(32))
+        if (!fixture.endpoint.windows) Files.setPosixFilePermissions(token, PosixFilePermissions.fromString("rw-------"))
+        var writes = 0
+        var closed = false
+        val client = AdaClient(fixture.endpoint) { _, _ ->
+            object : Transport {
+                override fun write(data: ByteBuffer, deadline: Deadline) {
+                    writes++
+                    data.position(data.limit())
+                }
+                override fun read(data: ByteBuffer, deadline: Deadline) = -1
+                override fun close() { closed = true }
+            }
+        }
+        val error = assertThrows(EndpointAuthenticationError::class.java) { client.probeCoordinator() }
+        assertEquals("endpoint_authentication_failed", error.code)
+        assertEquals(1, writes)
+        assertTrue(closed)
+    }
+
+    @Test
     fun `malformed proof closes the connection before HTTP`() {
         val fixture = Fixture(scratch)
         fixture.fake("malformed").use { peer ->
-            assertThrows(EndpointAuthenticationError::class.java) { fixture.client.call(Call("GET", "/v1/tasks")) }
+            val error = assertThrows(EndpointAuthenticationError::class.java) { fixture.client.call(Call("GET", "/v1/tasks")) }
+            assertEquals("endpoint_authentication_failed", error.code)
             peer.await("closed without HTTP")
+        }
+    }
+
+    @Test
+    fun `a proof arriving one byte at a time cannot extend the probe deadline`() {
+        val fixture = Fixture(scratch)
+        var delivered = 0
+        fixture.fake("good").use {
+            val client = AdaClient(fixture.endpoint) { endpoint, deadline ->
+                val transport = connect(endpoint, deadline)
+                object : Transport by transport {
+                    override fun read(data: ByteBuffer, deadline: Deadline): Int {
+                        if (delivered > 0) Thread.sleep(25)
+                        val limit = data.limit()
+                        data.limit(data.position() + 1)
+                        val count = try { transport.read(data, deadline) } finally { data.limit(limit) }
+                        if (count > 0) delivered += count
+                        return count
+                    }
+                }
+            }
+            val error = assertThrows(EndpointAuthenticationError::class.java) { client.probeCoordinator(300) }
+            assertEquals("endpoint_handshake_timeout", error.code)
+            assertTrue(delivered in 1 until 65, "expected a partial proof, received $delivered bytes")
         }
     }
 
@@ -54,6 +128,8 @@ class AdadTest {
             val request = Call("GET", "/v1/tasks", timeoutMs = 300)
             val error = assertThrows(EndpointAuthenticationError::class.java) { fixture.client.call(request) }
             assertInstanceOf(RequestTimeout::class.java, error.cause)
+            assertEquals("endpoint_handshake_timeout", error.code)
+            assertEquals("endpoint handshake timed out", error.message)
             assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 3_000)
             peer.await("closed without HTTP")
             peer.await("rearmed")
