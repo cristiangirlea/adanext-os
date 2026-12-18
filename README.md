@@ -1,5 +1,11 @@
 # AdaNext OS
 
+**Problem.** When agents work across repos, the resulting branch, changes, and test evidence are easy to lose across logs and windows.
+
+**Who it’s for.** Developers who want a workspace for steering and reviewing coding-agent work.
+
+**When to use it.** Use the workspace to track tasks and inspect changes and checks before making a decision, instead of piecing that history together from terminal logs.
+
 A workspace that remembers where a project was left, proposes the next bounded task, runs the
 chosen coding agent on a feature branch, locally or in a VMware virtual machine, and brings back
 verified changes for review. One product in three forms: an installed application for Windows 11
