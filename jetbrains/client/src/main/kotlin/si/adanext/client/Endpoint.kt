@@ -112,8 +112,11 @@ private fun normalizeSegments(path: String, separator: Char, absolute: Boolean):
     return segments.joinToString(separator.toString())
 }
 
-class EndpointAuthenticationError(cause: Throwable? = null) : IOException("endpoint authentication failed", cause) {
-    val code = "endpoint_authentication_failed"
+// Keep a handshake timeout terminal for discovery and streams, distinct from an HTTP timeout.
+class EndpointAuthenticationError(cause: Throwable? = null) : IOException(
+    if (cause is RequestTimeout) "endpoint handshake timed out" else "endpoint authentication failed", cause,
+) {
+    val code = if (cause is RequestTimeout) "endpoint_handshake_timeout" else "endpoint_authentication_failed"
 }
 
 internal const val handshakeTimeoutMs = 5_000L

@@ -52,6 +52,7 @@ export interface Call {
 }
 
 const requestTimeoutMs = 30_000;
+const handshakeTimeoutMs = 5_000;
 const responseLimit = 1 << 20;
 const endpointStates = new Map<string, string>();
 
@@ -61,9 +62,13 @@ export function bindEndpoint(socketPath: string, stateDir: string): string {
   return socketPath;
 }
 
+// Both outcomes stop discovery and streams. Only an HTTP timeout after launch is retryable.
 export class EndpointAuthenticationError extends Error {
-  readonly code = "endpoint_authentication_failed";
-  constructor() { super("endpoint authentication failed"); }
+  readonly code;
+  constructor(reason: "failure" | "timeout" = "failure") {
+    super(reason === "timeout" ? "endpoint handshake timed out" : "endpoint authentication failed");
+    this.code = reason === "timeout" ? "endpoint_handshake_timeout" : "endpoint_authentication_failed";
+  }
 }
 
 // On Unix the token's directory must be the user's own and 0700: an account that could
@@ -120,19 +125,23 @@ export function endpointRequest(socketPath: string, timeoutMs: number, options: 
   return req;
 }
 
-export function endpointConnection(socketPath: string, timeoutMs = 5000): NonNullable<http.RequestOptions["createConnection"]> {
+export function endpointConnection(socketPath: string, timeoutMs = handshakeTimeoutMs): NonNullable<http.RequestOptions["createConnection"]> {
   return (_options, callback) => {
+    const budget = Math.min(handshakeTimeoutMs, timeoutMs);
+    const deadline = performance.now() + budget;
     const socket = net.createConnection(socketPath);
     let connected = false;
     let settled = false;
     let proof = Buffer.alloc(0);
     const nonce = randomBytes(32);
-    const timer = setTimeout(() => finish(new EndpointAuthenticationError()), Math.min(5000, timeoutMs));
+    const timer = setTimeout(() => finish(new EndpointAuthenticationError("timeout")), budget);
     const fail = (error: Error) => finish(connected ? new EndpointAuthenticationError() : error);
     const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      // Socket callbacks can run before an overdue timer on a busy extension host.
+      if (connected && performance.now() >= deadline) error = new EndpointAuthenticationError("timeout");
       socket.removeListener("error", fail);
       socket.removeListener("data", receive);
       socket.removeListener("end", ended);
@@ -273,7 +282,7 @@ export function call(socketPath: string, request: Call): Promise<unknown> {
     }
     if (request.revision !== undefined) headers["If-Match"] = `"${request.revision}"`;
     if (request.idempotent) headers["Idempotency-Key"] = randomUUID();
-    const req = endpointRequest(socketPath, request.timeoutMs ?? 5000, { method: request.method, path: request.path, headers }, (res) => {
+    const req = endpointRequest(socketPath, request.timeoutMs ?? handshakeTimeoutMs, { method: request.method, path: request.path, headers }, (res) => {
       const status = res.statusCode ?? 0;
       const ok = status >= 200 && status < 300;
       readJSON(res, request.limit ?? responseLimit).then(
@@ -436,7 +445,7 @@ export function spawnCoordinator(binary: string, args: string[], stateDir: strin
 function absent(error: unknown): boolean {
   return ["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code ?? "");
 }
-export async function probeCoordinator(socketPath: string, timeoutMs = 500): Promise<boolean> {
+export async function probeCoordinator(socketPath: string, timeoutMs = handshakeTimeoutMs): Promise<boolean> {
   try {
     const value = await call(socketPath, { method: "GET", path: "/v1/tasks", limit: listingLimit, timeoutMs });
     if (!Array.isArray(value)) throw new BadResponse("not a compatible coordinator task list");
@@ -472,7 +481,8 @@ export const LAUNCH_WAIT_MS = 75_000;
 
 export async function findOrStart(config: CoordinatorConfig, socketPath: string, io = lifecycleIO, timeoutMs = 15_000): Promise<void> {
   bindEndpoint(socketPath, config.stateDir);
-  if (await io.probe(socketPath, Math.min(500, timeoutMs))) return;
+  const probeTimeoutMs = Math.min(handshakeTimeoutMs, timeoutMs);
+  if (await io.probe(socketPath, probeTimeoutMs)) return;
   const launchDeadline = io.now() + LAUNCH_WAIT_MS;
   const launcher = await io.spawn(config.binary, config.args, config.stateDir);
   let exit: LauncherExit | undefined;
@@ -490,9 +500,10 @@ export async function findOrStart(config: CoordinatorConfig, socketPath: string,
       throw new Error(`adad's launcher failed (${how}); ${log}`);
     }
     const deadline = ended ? exit!.at + timeoutMs : launchDeadline;
-    if (io.now() >= deadline) break;
-    // The coordinator we launched may still be starting: a slow answer is not ready yet, not a failure.
-    if (await io.probe(socketPath, Math.min(500, deadline - io.now())).catch((error) => {
+    const remaining = deadline - io.now();
+    if (remaining <= 0) break;
+    // A coordinator we launched may authenticate before it can answer HTTP.
+    if (await io.probe(socketPath, Math.min(probeTimeoutMs, remaining)).catch((error) => {
       if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") { last = error as Error; return false; }
       throw error;
     })) return;

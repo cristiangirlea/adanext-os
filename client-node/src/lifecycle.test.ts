@@ -119,6 +119,16 @@ describe("coordinator lifecycle", () => {
     await findOrStart(config, "/pipe", fake);
     expect(fake.spawn).not.toHaveBeenCalled();
   });
+  it("caps each startup probe by the handshake and remaining serving budgets", async () => {
+    for (const [timeout, expected] of [[15_000, [5000, 5000, 5000]], [300, [300, 300, 200]]] as const) {
+      const fake = io([]);
+      const budgets: number[] = [];
+      fake.probe = async (_socket, ms) => { budgets.push(ms); return budgets.length === 3; };
+      await findOrStart(config, "/pipe", fake, timeout);
+      expect(budgets).toEqual(expected);
+      expect(fake.spawn).toHaveBeenCalledOnce();
+    }
+  });
   it("starts detached and waits for the endpoint, including a competing singleton launch", async () => {
     const fake = io([false, false, true]);
     await findOrStart(config, "/pipe", fake);

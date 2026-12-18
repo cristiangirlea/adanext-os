@@ -14,10 +14,35 @@ class LaunchTest {
     }
 
     @Test
+    fun `each startup probe respects the handshake and remaining serving budgets`() {
+        fun budgets(timeout: Long): List<Long> {
+            var now = 0L
+            val probes = mutableListOf<Long>()
+            findOrStart(Path.of("state"), { probes.add(it); probes.size == 3 },
+                { { if (now == 0L) null else LauncherExit(0, 0) } }, timeout, { now }, { now += it })
+            return probes
+        }
+        assertEquals(listOf(5000L, 5000L, 5000L), budgets(15_000))
+        assertEquals(listOf(300L, 300L, 200L), budgets(300))
+    }
+
+    @Test
     fun `authentication failure never launches`() {
         assertThrows(EndpointAuthenticationError::class.java) {
             findOrStart(Path.of("state"), { throw EndpointAuthenticationError() }, { error("unexpected launch") })
         }
+    }
+
+    @Test
+    fun `a handshake timeout stops discovery even after launch`() {
+        var probes = 0
+        val error = assertThrows(EndpointAuthenticationError::class.java) {
+            findOrStart(Path.of("state"), {
+                if (++probes == 1) false else throw EndpointAuthenticationError(RequestTimeout())
+            }, { { null } }, sleep = { error("unexpected retry") })
+        }
+        assertEquals("endpoint_handshake_timeout", error.code)
+        assertEquals(2, probes)
     }
 
     @Test
