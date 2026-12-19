@@ -72,11 +72,12 @@ none: stop it that way and start the desktop again with the variables above.
    with, then choose **Allow** or **Deny**.
 4. Follow the task until it reaches `awaiting_review`. In the **Checks** tab, each result shows
    the baseline beside it, so an old failure reads apart from a new one. The **Changes** tab
-   shows the changed files and the diff, and **Files** the worktree's files. **Accept** is
+   shows the changed files and the diff, and **Files** the files of that commit. **Accept** is
    enabled once the Changes tab has loaded the current changes, whose commit it accepts, and each
    possible secret found in them is answered.
-5. Use **Add the finding** to note what is wrong. **Refine: a new attempt with the findings**
-   opens a new attempt with its own agent choice; a failed or canceled task can be refined too.
+5. Use **Add the finding** to note what is wrong. To try again, expand **Refine: a new attempt
+   with the findings**, pick the agent, and select **Refine**; a failed or canceled task can be
+   refined too.
    **Accept** records the reviewed commit with its check results in Ada: it stays on the task's
    branch `ada/<task id>` in Ada's own clone. Bringing it back into your repository is a later
    milestone (M7).
