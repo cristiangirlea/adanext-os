@@ -42,6 +42,7 @@ import si.adanext.client.coordinatorLocation
 import si.adanext.client.endpoint
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
@@ -76,13 +77,14 @@ class CoordinatorIdeTest {
     private val client = AdaClient(endpoint(location))
     private val launcherLog = Path.of(checkNotNull(System.getenv("ADANEXT_JETBRAINS_BIN"))).resolve("launcher.log")
     private val release = launcherLog.resolveSibling("launcher.release")
+    private val fixture = IdeWait(launcherLog, release)
 
     @Test
     fun `uses a running coordinator and saves the setting in application configuration`() {
         val project = project("running")
         withCoordinator {
             val run = launchIde("running", LocalProjectInfo(project), setting = "invalid-relative-path") {
-                assertStatus("Ada: Connected")
+                assertStatus(IdeStage.CONNECTED)
                 service<SettingsRef>().setCoordinatorPath(binary("launcher"))
             }
             val options = run.paths.configDir.resolve("options/adanext.xml")
@@ -105,14 +107,17 @@ class CoordinatorIdeTest {
                 val driver = this
                 val open = java.util.concurrent.Executors.newFixedThreadPool(2)
                 try {
-                    val requests = listOf(first, second).map { project ->
-                        open.submit { driver.utility<ProjectOpener>().openOrImport(project.toString(), null, true) }
+                    val opening = IdeWait(launcherLog, release)
+                    for (project in listOf(first, second)) {
+                        opening.track(CompletableFuture.supplyAsync({
+                            driver.utility<ProjectOpener>().openOrImport(project.toString(), null, true) != null
+                        }, open))
                     }
-                    await { driver.getOpenProjects().size == 2 }
-                    assertStatus("Ada: Starting", count = 2)
-                    release.writeText("")
-                    requests.forEach { it.get(30, TimeUnit.SECONDS) }
-                    assertStatus("Ada: Connected", count = 2)
+                    opening.until(IdeStage.PROJECTS, 2) { driver.getOpenProjects().size }
+                    assertStatus(IdeStage.STARTING, 2, opening)
+                    opening.releaseLauncher()
+                    opening.awaitRequests()
+                    assertStatus(IdeStage.CONNECTED, 2, opening)
                 } finally {
                     open.shutdownNow()
                 }
@@ -130,7 +135,7 @@ class CoordinatorIdeTest {
         val idea = project.resolve(".idea")
         writeSetting(idea.resolve("adanext.xml"), "project", binary("launcher"))
         launchIde("project-setting", LocalProjectInfo(project)) {
-            assertStatus("Ada: Not found")
+            assertStatus(IdeStage.NOT_FOUND)
         }
         assertFalse(client.probeCoordinator())
         assertFalse(launcherLog.exists())
@@ -140,11 +145,11 @@ class CoordinatorIdeTest {
     fun `applying the coordinator setting retries after not found`() {
         withLauncher {
             launchIde("settings-retry", LocalProjectInfo(project("settings-retry"))) {
-                assertStatus("Ada: Not found")
+                assertStatus(IdeStage.NOT_FOUND)
                 service<SettingsRef>().setCoordinatorPath(binary("launcher"))
-                assertStatus("Ada: Starting")
-                release.writeText("")
-                assertStatus("Ada: Connected")
+                assertStatus(IdeStage.STARTING)
+                fixture.releaseLauncher()
+                assertStatus(IdeStage.CONNECTED)
             }
         }
     }
@@ -166,8 +171,10 @@ class CoordinatorIdeTest {
             launchIde("remote-$role", LocalProjectInfo(project(role)), setting = binary("launcher"), split = true) {
                 assertTrue(isRemDevMode)
                 val connection = service<ConnectionRef>(target)
-                await { connection.`tooltip$adanext_jetbrains_plugin`() == "Ada is unavailable in remote development." }
-                assertStatus("Ada: Local only")
+                fixture.until(IdeStage.REMOTE_TOOLTIP) {
+                    if (connection.`tooltip$adanext_jetbrains_plugin`() == "Ada is unavailable in remote development.") 1 else 0
+                }
+                assertStatus(IdeStage.LOCAL_ONLY)
             }
             assertEquals(before, Files.size(requests), "the IDE made a coordinator request")
             assertFalse(launcherLog.exists())
@@ -252,8 +259,17 @@ class CoordinatorIdeTest {
         }
     }
 
-    private fun Driver.assertStatus(text: String, count: Int = 1) {
-        await { ui.xx { byVisibleText(text) }.list().size == count }
+    private fun Driver.assertStatus(stage: IdeStage, count: Int = 1, wait: IdeWait = fixture) {
+        val text = requireNotNull(stage.label)
+        val deadline = ideDeadline()
+        // Share the widget deadline with its prerequisite so the log identifies which one stalled.
+        if (stage == IdeStage.CONNECTED && release.exists()) {
+            wait.until(IdeStage.READY, deadline = deadline) { if (client.probeCoordinator()) 1 else 0 }
+        }
+        wait.until(stage, count, deadline) { ui.xx { byVisibleText(text) }.list().size }
+        if (stage == IdeStage.STARTING) {
+            wait.until(IdeStage.LAUNCHER, deadline = deadline) { if (launcherLog.exists()) 1 else 0 }
+        }
     }
 
     private fun project(name: String): Path = Files.createDirectory(projects.resolve(name)).also {
@@ -267,7 +283,7 @@ class CoordinatorIdeTest {
     private fun stopFixture() {
         if (runCatching { client.probeCoordinator() }.getOrNull() == false) return
         client.call(Call("POST", "/v1/coordinator/stop", body = buildJsonObject { put("others", 0) }, idempotent = true, emptyOk = true))
-        await { runCatching { client.probeCoordinator() }.getOrNull() == false }
+        fixture.until(IdeStage.STOPPED) { if (runCatching { client.probeCoordinator() }.getOrNull() == false) 1 else 0 }
     }
 
     private fun withCoordinator(requests: Path? = null, test: () -> Unit) {
@@ -279,7 +295,7 @@ class CoordinatorIdeTest {
         if (requests != null) builder.environment()["ADANEXT_TEST_REQUEST_LOG"] = requests.toString()
         val process = builder.start()
         try {
-            await { client.probeCoordinator() }
+            fixture.until(IdeStage.READY) { if (client.probeCoordinator()) 1 else 0 }
             test()
         } finally {
             try {
@@ -321,14 +337,6 @@ class CoordinatorIdeTest {
                 Files.deleteIfExists(launcherLog)
                 Files.deleteIfExists(release)
             }
-        }
-    }
-
-    private fun await(condition: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
-        while (!condition()) {
-            check(System.nanoTime() < deadline) { "IDE fixture condition timed out" }
-            Thread.sleep(100)
         }
     }
 
