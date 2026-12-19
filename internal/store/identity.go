@@ -78,6 +78,8 @@ type Task struct {
 	ProviderConfiguration *ProviderConfiguration
 	Checks                *[]CheckDefinition
 	Attempt               TaskAttempt
+	AttemptCount          int
+	History               *TaskHistory // populated on detail reads, not the task listing
 }
 
 func (t Task) CheckDefinitions() []CheckDefinition {
@@ -127,7 +129,8 @@ const taskReadColumns = `t.id,t.project,t.created_by,t.objective,t.acceptance_cr
 	a.id,a.state,CASE WHEN a.state='pending' THEN (SELECT count(*)+1 FROM attempts p WHERE p.state='pending' AND p.rowid<a.rowid) ELSE 0 END,a.provider_changes,
 	EXISTS(SELECT 1 FROM workspaces w WHERE w.attempt=a.id),
 	COALESCE((SELECT w.tested_commit FROM workspaces w WHERE w.attempt=a.id),''),
-	COALESCE(a.backend,''),COALESCE(a.model,''),COALESCE(a.effort,''),COALESCE(a.mode,'')`
+	COALESCE(a.backend,''),COALESCE(a.model,''),COALESCE(a.effort,''),COALESCE(a.mode,''),
+	(SELECT count(*) FROM attempts counted WHERE counted.task=t.id)`
 const taskReadFrom = ` FROM tasks t LEFT JOIN attempts a ON a.rowid=(SELECT max(latest.rowid) FROM attempts latest WHERE latest.task=t.id)`
 
 func scanTaskRead(row interface{ Scan(...any) error }, extra ...any) (Task, error) {
@@ -136,7 +139,7 @@ func scanTaskRead(row interface{ Scan(...any) error }, extra ...any) (Task, erro
 	var id, state, provider, changes sql.NullString
 	var position int
 	var workspace bool
-	args := []any{&task.ID, &task.Project, &task.CreatedBy, &task.Objective, &task.AcceptanceCriteria, &task.State, &task.Revision, &task.Created, &task.Updated, &task.Snapshot, &checksJSON, &provider, &id, &state, &position, &changes, &workspace, &testedCommit, &backend, &model, &effort, &mode}
+	args := []any{&task.ID, &task.Project, &task.CreatedBy, &task.Objective, &task.AcceptanceCriteria, &task.State, &task.Revision, &task.Created, &task.Updated, &task.Snapshot, &checksJSON, &provider, &id, &state, &position, &changes, &workspace, &testedCommit, &backend, &model, &effort, &mode, &task.AttemptCount}
 	if err := row.Scan(append(args, extra...)...); err != nil {
 		return task, err
 	}
@@ -226,6 +229,9 @@ func (s *Store) TaskAt(ctx context.Context, userID, taskID string, at time.Time)
 	if err := populateDecision(ctx, s.db, userID, &task, at); err != nil {
 		return Task{}, err
 	}
+	if err := s.populateTaskHistory(ctx, &task); err != nil {
+		return Task{}, err
+	}
 	return task, nil
 }
 
@@ -239,7 +245,10 @@ func (tx *Tx) TaskWithAttempt(ctx context.Context, taskID string, at time.Time) 
 	if err != nil {
 		return Task{}, err
 	}
-	return task, populateDecision(ctx, tx.tx, tx.userID, &task, at)
+	if err := populateDecision(ctx, tx.tx, tx.userID, &task, at); err != nil {
+		return Task{}, err
+	}
+	return task, populateTaskHistory(ctx, tx.tx, &task)
 }
 
 // TaskRead is the task as a read of it at at gives it (TaskWithAttempt with the attempt's check

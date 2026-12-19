@@ -164,7 +164,7 @@ func capabilitiesFor(goos string) Matrix {
 		Backend: "claude", CLIVersion: "2.1.284", Observed: recorded,
 		Efforts: efforts, Options: []string{"model", "mode", "effort", "timeout", "max_turns", "mcp"}, Models: []string{"claude-opus-5-5"},
 		Modes: withModes(common(goos,
-			Cell{Status: Requested, By: "claude CLI (its result line: turns, tokens, cost)", cli: true, Test: liveReadonly, Detail: "hrn's result carries what the CLI reports; Ada neither stores nor checks it yet"},
+			Cell{Status: Requested, By: "claude CLI (its result line: turns, tokens, cost)", cli: true, Test: liveReadonly, Detail: "Ada records final engine token and cost reports; missing data is unknown and cost is not a subscription invoice"},
 			Cell{Status: Requested, By: "claude --max-turns", cli: true, Test: liveReadonly, Detail: "passed only when the start sets max_turns; the CLI counts the turns"},
 		), map[string]map[string]Cell{
 			"readonly": {
@@ -191,7 +191,7 @@ func capabilitiesFor(goos string) Matrix {
 		Backend: "codex", CLIVersion: "0.163.0-alpha.11", Observed: recorded,
 		Efforts: efforts, Options: []string{"model", "mode", "effort", "timeout"}, Models: []string{"gpt-6.1-sol", "gpt-6-luna"},
 		Modes: withModes(common(goos,
-			Cell{Status: Requested, By: "codex CLI (turn.completed usage: tokens)", cli: true, Test: liveReadonly, Detail: "hrn's result carries the tokens the CLI reports; Ada neither stores nor checks them yet"},
+			Cell{Status: Requested, By: "codex CLI (turn.completed usage: tokens)", cli: true, Test: liveReadonly, Detail: "Ada records final engine token reports and labels engine cost estimates; missing data is unknown and cost is not a subscription invoice"},
 			Cell{Status: Unsupported, Detail: "codex exec has no turn limit, and the pinned hrn does not offer max_turns for codex; use timeout"},
 		), map[string]map[string]Cell{
 			"readonly": {

@@ -204,7 +204,9 @@ export class FakeClient implements AdaClient {
     this.check("createTask", input);
     const task = makeTask({ id: `t${this.tasks.length + 1}`, project: input.project, objective: input.objective, criteria: input.criteria ?? "", snapshot: input.snapshot, checks: input.checks ?? [] });
     this.tasks = [...this.tasks, task];
-    return task;
+    // adad answers a create with the task's empty history; the listing carries none.
+    const unknown = { status: "unknown" as const, known_attempts: 0 };
+    return { ...task, attempt_count: 0, history: { attempts: [], truncated: false, usage: { tokens: unknown, input: unknown, output: unknown, cost: unknown } } };
   }
   async listTasks(): Promise<Task[]> {
     this.check("listTasks");

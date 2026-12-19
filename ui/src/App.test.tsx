@@ -288,7 +288,8 @@ describe("App", () => {
     fireEvent.click(screen.getByText("objective t1"));
     await flush();
     client.hold = true;
-    const reads = () => client.calls.filter((call) => call === "getTask:t1").length;
+    const beforeTriggers = client.calls.filter((call) => call === "getTask:t1").length;
+    const reads = () => client.calls.filter((call) => call === "getTask:t1").length - beforeTriggers;
     const push = client.listeners.get("a1")!;
     act(() => push({ type: "event", event: { seq: 1, kind: "progress", payload: {} } }));
     expect(reads()).toBe(1);
@@ -324,6 +325,10 @@ describe("App", () => {
     const row = screen.getAllByRole("row").find((r) => r.getAttribute("data-task") === "t1")!;
     expect(within(row).getByText("add a test")).toBeTruthy();
     expect(within(row).getByText("draft")).toBeTruthy();
+    // adad answers a create with an empty history, so the new task's usage needs no second read.
+    const usage = screen.getByRole("region", { name: "Task usage" });
+    expect(within(usage).getByText(/No attempts recorded/)).toBeTruthy();
+    expect(within(usage).queryByText(/has not been loaded/)).toBeNull();
   });
 });
 

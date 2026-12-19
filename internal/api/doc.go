@@ -27,7 +27,8 @@
 // Event kinds. An attempt's events carry one of these kinds (the SSE event
 // name and the JSON kind). From the engine, its protocol v1 event as sent:
 // `text`, `thinking`, `tool_call`, `tool_result`, `info`, `error` and
-// `session`; any other kind fails the attempt. `engine_notice` is a protocol
+// `session`; unknown nonempty kinds are ignored (including usage events: run
+// totals come only from the final result). `engine_notice` is a protocol
 // error message the engine sent (fatal or not), `result` its result line, with
 // a large final moved to an artifact. From the executor: `executor_error`, a
 // cause of failure ({"error": ...}), one per failure the executor detects, plus
@@ -165,4 +166,14 @@
 // failed). A test value and a real secret of one path and rule are refused
 // together: one allow-list entry covers both. The answers are recorded with
 // the review.
+//
+// Usage and attempt history (M4.7, #235). Every task carries attempt_count.
+// GET /v1/tasks/{id} and a change's task answer also carry history: the newest
+// 100 attempts (truncated when there are more), each with its id, state,
+// backend, requested model, start and end, run_id and usage, and usage totals
+// across every attempt. Usage comes only from the engine's final result:
+// tokens, input, output and cost in USD, each {"status","value",
+// "known_attempts"} with status reported, estimated or unknown (no value).
+// A total needs every attempt's value and distinct run ids; per-call usage
+// events never count. These are engine reports, never an invoice.
 package api

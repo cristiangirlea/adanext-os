@@ -26,6 +26,7 @@ import { SnapshotTask } from "./workspace/SnapshotTask";
 import { changedCounts, StopAsk } from "./workspace/StopAsk";
 import { TaskForm } from "./workspace/TaskForm";
 import { WorkArea } from "./workspace/WorkArea";
+import { Usage } from "./workspace/Usage";
 
 // The workspace (plan section 3, "Workspace UI"): projects and tasks on the left, the selected
 // task with its review and activity in the middle, its changes, checks and files in a resizable
@@ -300,10 +301,12 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
     [client],
   );
 
-  // The editor's status bar follows the task the user opens here, each time it is opened.
+  // The editor's status bar follows the task the user opens here, each time it is opened. The
+  // list carries no attempt history, so opening a task reads it.
   const select = (id: string) => {
     setSelectedId(id);
     client.taskOpened?.(id);
+    void refresh(id);
   };
   // A task chosen in the palette comes with the record the palette read, which this list may not
   // hold yet (another window created it) or hold at an older revision. Merge it, open it, and read
@@ -528,6 +531,7 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
             {reviewStates.has(selected.state) && selected.attempt && (
               <Review key={`${selected.id}:${selected.attempt.id}`} client={client} task={selected} matrix={matrix} reviewed={reviewed} onTask={replace} onStarted={started} />
             )}
+            <Usage task={selected} />
             <Activity events={events} stream={stream} hasAttempt={Boolean(attemptId)} />
           </>
         ) : importing ? (

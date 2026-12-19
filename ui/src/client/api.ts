@@ -33,6 +33,33 @@ export interface Task {
   // The provider configuration and hooks the snapshot puts in the worktree; null without one.
   provider_configuration?: ProviderConfiguration | null;
   checks?: CheckDefinition[];
+  attempt_count?: number;
+  // Detail reads include the newest 100 attempts and totals across every recorded attempt.
+  history?: TaskHistory;
+}
+
+export interface UsageValue {
+  status: "reported" | "estimated" | "unknown";
+  value?: number;
+  known_attempts: number;
+}
+export interface AttemptUsage { tokens: UsageValue; input?: UsageValue; output?: UsageValue; cost: UsageValue }
+export interface AttemptHistory {
+  id: string;
+  state: string;
+  backend: string;
+  model: string;
+  started: string;
+  ended?: string;
+  run_id?: string;
+  usage: AttemptUsage;
+}
+export interface TaskHistory {
+  attempts: AttemptHistory[];
+  truncated: boolean;
+  usage: AttemptUsage;
+  // The totals stay unknown because some attempts lack or share an engine run id.
+  run_ids_unproven?: boolean;
 }
 
 export interface TaskAttempt {

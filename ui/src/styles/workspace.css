@@ -9,6 +9,18 @@ button.quiet {
 button.quiet:hover:not(:disabled) {
   border-color: var(--border-3);
 }
+.nav-scope { padding: 0 var(--space-3); }
+.nav-scope [role="group"] { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+.nav-scope button[aria-pressed="true"] { background: var(--accent-dim); color: var(--text-1); }
+.usage { margin: var(--space-4) 0; border-block: 1px solid var(--border-1); padding-bottom: var(--space-3); }
+.usage-totals { display: flex; gap: var(--space-6); flex-wrap: wrap; }
+.usage-totals dt { color: var(--text-2); }
+.usage-totals dd { margin: 0; font-variant-numeric: tabular-nums; }
+.usage summary { cursor: pointer; color: var(--accent-text); }
+.usage-table { overflow-x: auto; }
+.usage table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.usage th, .usage td { text-align: left; vertical-align: top; padding: var(--space-2); border-bottom: 1px solid var(--border-1); overflow-wrap: anywhere; }
+.usage tbody th { font-weight: normal; }
 button.link {
   padding: 0;
   border: 0;
