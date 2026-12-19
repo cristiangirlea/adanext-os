@@ -153,8 +153,8 @@ fixtureTest("two accounts enroll and sign in from their own browsers and each se
     // onto the sign-in page.
     const sessions = (await call(f.socket, { method: "GET", path: "/v1/sessions" })) as { id: string; account: string }[];
     for (const s of sessions.filter((s) => s.account === "sam")) await call(f.socket, { method: "DELETE", path: `/v1/sessions/${s.id}`, idempotent: true, emptyOk: true });
+    // Opening the task reads it, so that read is the action that finds the session gone.
     await sam.page.getByText("Sam task").click();
-    await sam.page.getByRole("tab", { name: /Checks/ }).click();
     await expect(sam.page.getByRole("heading", { name: "Sign in" })).toBeVisible();
     await expect(sam.page.getByText("Sam task")).toHaveCount(0);
 

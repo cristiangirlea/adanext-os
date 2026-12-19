@@ -824,7 +824,23 @@ attempt that never started the engine (refused by a permission decision, cancele
 failed in preparation) has no run id or usage, so its task's totals stay unknown; it could instead
 count as a known zero or be left out of totals.
 
-- Not yet run: `bash scripts/check.sh`, CI on the pull request, and the windows-latest run.
+- Tests first: the new store, API and UI tests failed before their fixes (the result index, the
+  run-id explanation, the create answer's empty history, the task list's scopes), then passed.
+- A windows-latest run of `ci.yml`'s check job on a throwaway branch (`537956e`): every Go
+  package and `-race` passed, and so did everything up to the desktop end-to-end tests. There,
+  the browser test timed out because opening a task now reads it, so the revoked session sends
+  that read to the sign-in page before the test's later step; the test now expects sign-in on
+  opening the task.
+- `bash scripts/check.sh` on Windows at `537956e` with `GOFLAGS=-p=2`, the machine near its
+  memory commit limit: vet, tidy, build, and the store, `cmd/adad`, artifact, engine, ipc and
+  nowindow tests passed; api, executor and source (unchanged here) hit the 10-minute package
+  timeout, as on the runner above they did not. The later steps were run on their own: repo
+  rules, scripts, hooks, settings, the lockfile installs, contrast, ui (435 tests, build and
+  page check), client-node (75, 4 skipped); desktop typecheck and build, its unit tests but two
+  `live.test.ts` cases that timed out starting bash (unchanged, passed on the runner); the
+  desktop end-to-end tests with the fix (12 of 13, the 13th failed to launch Electron and
+  passed alone); vscode (93 tests, the `.vsix`, all host scenarios). The JetBrains step did not
+  run here; the runner covers it. `-race` was skipped (no cgo).
 
 ## Decisions log
 
