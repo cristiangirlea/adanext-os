@@ -72,6 +72,18 @@ tasks.named<VerifyPluginTask>("verifyPlugin") {
 }
 
 tasks.named<Test>("testUi") {
+    // Expose only the fixture's structured failure line, never the IDE's output or exception details.
+    val diagnostic = Regex(
+        "Ada IDE stage=(PROJECTS|REQUESTS|LAUNCHER|RELEASE|READY|STOPPED|REMOTE_TOOLTIP|STARTING|CONNECTED|NOT_FOUND|LOCAL_ONLY) " +
+            "outcome=(open-failed|open-declined|open-cancelled|observation-failed|timeout) " +
+            "request=[012] observed=[0-9]{1,10} expected=[12] launcher=(true|false) released=(true|false)"
+    )
+    addTestOutputListener { descriptor, event ->
+        if (descriptor.className == "si.adanext.plugin.CoordinatorIdeTest") {
+            val line = event.message.trim()
+            if (diagnostic.matches(line)) logger.lifecycle(line)
+        }
+    }
     systemProperty("adanext.starterOutput", layout.buildDirectory.dir("starter").get().asFile)
     systemProperty("allure.results.directory", layout.buildDirectory.dir("allure-results").get().asFile)
     maxParallelForks = 1
