@@ -183,6 +183,23 @@ func TestUsageRefusesMalformedOrMismatchedResultsAndMarksMetadataEstimates(t *te
 	}
 }
 
+func TestUsageKeepsAnAbsentSideUnknownUnlessMetadataReportsItsZero(t *testing.T) {
+	for _, backend := range []string{"claude", "codex"} {
+		u := UsageFromResult([]byte(`{"result":{"backend":"`+backend+`","input_tokens":100}}`), backend)
+		if u.Tokens.Value == nil || *u.Tokens.Value != 100 || u.Input.Value == nil || *u.Input.Value != 100 || u.Output != (TokenUsage{Status: "unknown"}) {
+			t.Fatalf("%s input only: %+v", backend, u)
+		}
+		u = UsageFromResult([]byte(`{"result":{"backend":"`+backend+`","output_tokens":10}}`), backend)
+		if u.Tokens.Value == nil || *u.Tokens.Value != 10 || u.Output.Value == nil || *u.Output.Value != 10 || u.Input != (TokenUsage{Status: "unknown"}) {
+			t.Fatalf("%s output only: %+v", backend, u)
+		}
+	}
+	u := UsageFromResult([]byte(`{"result":{"backend":"claude","input_tokens":100,"usage_metadata":{"input_semantics":"exclusive_cache","status":"reported"}}}`), "claude")
+	if u.Output.Status != "reported" || u.Output.Value == nil || *u.Output.Value != 0 {
+		t.Fatalf("a zero under metadata: %+v", u.Output)
+	}
+}
+
 func TestUsageTotalsGuardEveryValueByRunIdentityAndCarryEstimates(t *testing.T) {
 	n, m, c := int64(10), int64(4), 0.5
 	reported := AttemptUsage{Tokens: TokenUsage{Status: "reported", Value: &n}, Input: TokenUsage{Status: "reported", Value: &n}, Output: TokenUsage{Status: "reported", Value: &m}, Cost: CostUsage{Status: "reported", Value: &c}}
@@ -249,7 +266,20 @@ func TestTheHistoryQueryFindsResultEventsThroughAnIndex(t *testing.T) {
 		}
 		plan += detail + "\n"
 	}
-	if !strings.Contains(plan, "events_result") {
-		t.Fatalf("plan scans events without the result index:\n%s", plan)
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	// Both reads of events, the count and the payload, must go through the index.
+	reads, indexed := 0, 0
+	for _, line := range strings.Split(plan, "\n") {
+		if strings.HasPrefix(line, "SEARCH e ") || strings.HasPrefix(line, "SCAN e") {
+			reads++
+			if strings.Contains(line, "INDEX events_result ") {
+				indexed++
+			}
+		}
+	}
+	if reads != 2 || indexed != 2 {
+		t.Fatalf("%d of %d event reads use the result index:\n%s", indexed, reads, plan)
 	}
 }

@@ -356,6 +356,24 @@ describe("the first task listing", () => {
     expect(screen.getByRole("button", { name: "Ready" })).toBeTruthy();
     expect(screen.getAllByRole("row").filter((r) => r.getAttribute("data-task") === "t1")).toHaveLength(1);
   });
+
+  it("keeps the history of a task it already holds when the late listing has it at the same revision", async () => {
+    const client = new FakeClient();
+    const list = client.listTasks.bind(client);
+    let answer = () => {};
+    client.listTasks = () => new Promise((resolve) => (answer = () => void list().then(resolve)));
+    render(<App client={client} />);
+    await flush();
+    fireEvent.change(screen.getByLabelText("Project"), { target: { value: "repo" } });
+    fireEvent.change(screen.getByLabelText("Objective"), { target: { value: "made early" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await flush();
+    expect(screen.getByText(/No attempts recorded/)).toBeTruthy();
+    await act(async () => answer());
+    await flush();
+    expect(screen.getByText(/No attempts recorded/)).toBeTruthy();
+    expect(screen.queryByText(/has not been loaded/)).toBeNull();
+  });
 });
 
 describe("the New task button", () => {

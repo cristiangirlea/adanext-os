@@ -55,7 +55,7 @@ it("opens completed task history through the existing client and scopes task cou
   fireEvent.keyDown(row, { key: "Enter" });
   await act(async () => { await Promise.resolve(); });
   expect(client.calls.includes("getTask:t1")).toBe(true);
-  expect(screen.getByRole("region",{name:"Task usage"})).toBeTruthy();
+  expect(within(screen.getByRole("region",{name:"Task usage"})).getByText("1,234 (reported)")).toBeTruthy();
 });
 
 it("says why totals stay unknown when attempts lack or share an engine run id", () => {

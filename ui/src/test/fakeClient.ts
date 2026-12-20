@@ -210,7 +210,7 @@ export class FakeClient implements AdaClient {
   }
   async listTasks(): Promise<Task[]> {
     this.check("listTasks");
-    return this.tasks;
+    return this.tasks.map(({ history: _, ...task }) => task);
   }
   async getTask(id: string): Promise<Task> {
     this.check("getTask");

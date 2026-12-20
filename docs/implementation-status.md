@@ -801,8 +801,9 @@ subagents, so they cannot stand in for a final result.
   a task read from scanning a running attempt's other events. No answer text, provider text, path or account data
   enters it.
 - Older rows stay as they are: one inline result gives positive values for the Claude and Codex
-  adapters; absent or zero values, several or artifact-only results and invalid counters stay
-  unknown. Only explicit metadata establishes a known zero.
+  adapters; several or artifact-only results and invalid counters stay unknown. In any result
+  without metadata an absent or zero value stays unknown, a single side of it included. Only
+  explicit metadata establishes a known zero.
 - `GET /v1/tasks` adds `attempt_count`. Detail reads and every change's task answer add `history`
   (newest first, at most 100, marked when truncated) and totals across all attempts. Tokens, input,
   output and cost sum separately, only when every attempt has that value and every run id is
@@ -824,17 +825,22 @@ attempt that never started the engine (refused by a permission decision, cancele
 failed in preparation) has no run id or usage, so its task's totals stay unknown; it could instead
 count as a known zero or be left out of totals.
 
-- Tests first: the new store, API and UI tests failed before their fixes (the result index, the
-  run-id explanation, the create answer's empty history, the task list's scopes), then passed.
-- A windows-latest run of `ci.yml`'s check job on a throwaway branch (`537956e`): every Go
-  package and `-race` passed, and so did everything up to the desktop end-to-end tests. There,
-  the browser test timed out because opening a task now reads it, so the revoked session sends
-  that read to the sign-in page before the test's later step; the test now expects sign-in on
-  opening the task.
+- Seen failing before their fixes: the tests for the result index, the run-id explanation, the
+  create answer's empty history, a one-sided result's missing value, and a held history at the
+  listing's revision. The task list's scope tests were seen failing against altered code.
+- windows-latest runs of `ci.yml`'s check job on a throwaway branch. At `537956e` every Go
+  package and `-race` passed, and the browser end-to-end test failed: opening a task now reads
+  it, so a revoked session reaches the sign-in page on that click, which the test now expects.
+  At `84fa0be` all of `scripts/check.sh` passed (run 50542938522).
+- The pull request's first Linux run, at `84fa0be`, passed every step before the JetBrains one,
+  where Maven Central refused a download (HTTP 429).
+- After `84fa0be` a second review led to the fixes for one-sided results and the held history.
+  With them, on Windows: the store package, the usage and history tests of api and executor, the
+  ui typecheck and its 436 tests passed. The full check at the merged head is in #243.
 - `bash scripts/check.sh` on Windows at `537956e` with `GOFLAGS=-p=2`, the machine near its
   memory commit limit: vet, tidy, build, and the store, `cmd/adad`, artifact, engine, ipc and
   nowindow tests passed; api, executor and source (unchanged here) hit the 10-minute package
-  timeout, as on the runner above they did not. The later steps were run on their own: repo
+  timeout; they passed on the runner. The later steps were run on their own: repo
   rules, scripts, hooks, settings, the lockfile installs, contrast, ui (435 tests, build and
   page check), client-node (75, 4 skipped); desktop typecheck and build, its unit tests but two
   `live.test.ts` cases that timed out starting bash (unchanged, passed on the runner); the

@@ -127,8 +127,13 @@ func UsageFromResult(line []byte, backend string) AttemptUsage {
 		if status != "unknown" {
 			u.Tokens = TokenUsage{Status: status, Value: &total, KnownAttempts: 1}
 			input := total - r.Output
-			u.Input = TokenUsage{Status: status, Value: &input, KnownAttempts: 1}
-			u.Output = TokenUsage{Status: status, Value: &r.Output, KnownAttempts: 1}
+			// The engine omits a zero counter, so without metadata a zero side may be a missing one.
+			if r.Metadata != nil || input > 0 {
+				u.Input = TokenUsage{Status: status, Value: &input, KnownAttempts: 1}
+			}
+			if r.Metadata != nil || r.Output > 0 {
+				u.Output = TokenUsage{Status: status, Value: &r.Output, KnownAttempts: 1}
+			}
 		}
 	}
 	if costStatus == "reported" || costStatus == "estimated" {

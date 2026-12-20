@@ -167,11 +167,12 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
       try {
         const listed = await client.listTasks();
         // A task created or read while the listing was on its way is newer than the listing: keep
-        // it, and keep the higher revision of a task both hold.
+        // it, and keep the higher revision of a task both hold. At the same revision the held one
+        // stays: it has the history the listing leaves out.
         setTasks((current) => {
           const merged = listed.map((task) => {
             const held = current.find((t) => t.id === task.id);
-            return held && held.revision > task.revision ? held : task;
+            return held && held.revision >= task.revision ? held : task;
           });
           return [...merged, ...current.filter((t) => !listed.some((task) => task.id === t.id))];
         });
