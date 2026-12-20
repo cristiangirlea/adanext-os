@@ -1,4 +1,5 @@
 import type { Task } from "../client/api";
+import { useState } from "react";
 import { Skeleton } from "../motion/parts";
 import { ErrorLine, type Shown } from "./errors";
 
@@ -56,9 +57,14 @@ export function Nav({
   // Opens a project's members and default mode; the desktop's only.
   onProjectSettings?: (project: string) => void;
 }) {
-  const projects: string[] = [...listed];
-  for (const task of tasks) if (!projects.includes(task.project)) projects.push(task.project);
-  for (const id of Object.keys(names)) if (!projects.includes(id)) projects.push(id);
+  const [scope, setScope] = useState<"all" | "active" | "history">("all");
+  const finishedCount = tasks.filter((t) => finished.has(t.state)).length;
+  const visible = tasks.filter((t) => scope === "all" || (scope === "history") === finished.has(t.state));
+  // Under All, every listed project shows, those with no task included; a narrower scope shows
+  // only the projects holding one of its tasks.
+  const projects: string[] = scope === "all" ? [...listed] : [];
+  for (const task of visible) if (!projects.includes(task.project)) projects.push(task.project);
+  if (scope === "all") for (const id of Object.keys(names)) if (!projects.includes(id)) projects.push(id);
 
   return (
     <nav className="nav" id="task-list" aria-label="Projects and tasks">
@@ -100,13 +106,25 @@ export function Nav({
       {projectsRead.state === "loading" && <Skeleton rows={2} label="Loading projects" />}
       {projectsRead.state === "error" && <ErrorLine error={projectsRead.error} alert={false} />}
       {!loaded && <Skeleton rows={4} label="Loading tasks" />}
+      {loaded && !tasksError && tasks.length > 0 && (
+        <div className="nav-scope">
+          <p className="hint">Tasks recorded in this Ada coordinator, in projects you can access. External Harness runs are not included.</p>
+          <div role="group" aria-label="Task scope">
+            <button type="button" className="quiet" aria-pressed={scope === "all"} onClick={() => setScope("all")}>All ({tasks.length})</button>
+            <button type="button" className="quiet" aria-pressed={scope === "active"} onClick={() => setScope("active")}>Active ({tasks.length - finishedCount})</button>
+            <button type="button" className="quiet" aria-pressed={scope === "history"} onClick={() => setScope("history")}>History ({finishedCount})</button>
+          </div>
+          <p className="hint">History: accepted, failed and canceled tasks. Tasks needing review or recovery stay active.</p>
+        </div>
+      )}
       {/* The captions show once projects() answers; a task read that failed says nothing of them. */}
       <>
-          {loaded && !tasksError && projects.length === 0 && projectsRead.state === "ok" && (
+          {loaded && !tasksError && projects.length === 0 && scope !== "all" && <p className="empty">No tasks in this scope.</p>}
+          {loaded && !tasksError && projects.length === 0 && scope === "all" && projectsRead.state === "ok" && (
             <p className="empty">{browser ? "You are not a member of any project yet." : "No tasks yet. Import a repository to start one."}</p>
           )}
           {projects.map((project) => {
-          const own = tasks.filter((t) => t.project === project);
+          const own = visible.filter((t) => t.project === project);
           const ordered = [...own.filter((t) => !finished.has(t.state)), ...own.filter((t) => finished.has(t.state))];
           return (
             <table key={project} className="project">

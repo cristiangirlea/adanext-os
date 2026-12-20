@@ -288,7 +288,8 @@ describe("App", () => {
     fireEvent.click(screen.getByText("objective t1"));
     await flush();
     client.hold = true;
-    const reads = () => client.calls.filter((call) => call === "getTask:t1").length;
+    const beforeTriggers = client.calls.filter((call) => call === "getTask:t1").length;
+    const reads = () => client.calls.filter((call) => call === "getTask:t1").length - beforeTriggers;
     const push = client.listeners.get("a1")!;
     act(() => push({ type: "event", event: { seq: 1, kind: "progress", payload: {} } }));
     expect(reads()).toBe(1);
@@ -324,6 +325,10 @@ describe("App", () => {
     const row = screen.getAllByRole("row").find((r) => r.getAttribute("data-task") === "t1")!;
     expect(within(row).getByText("add a test")).toBeTruthy();
     expect(within(row).getByText("draft")).toBeTruthy();
+    // adad answers a create with an empty history, so the new task's usage needs no second read.
+    const usage = screen.getByRole("region", { name: "Task usage" });
+    expect(within(usage).getByText(/No attempts recorded/)).toBeTruthy();
+    expect(within(usage).queryByText(/has not been loaded/)).toBeNull();
   });
 });
 
@@ -350,6 +355,24 @@ describe("the first task listing", () => {
     expect(screen.getByRole("heading", { level: 2, name: "made early" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Ready" })).toBeTruthy();
     expect(screen.getAllByRole("row").filter((r) => r.getAttribute("data-task") === "t1")).toHaveLength(1);
+  });
+
+  it("keeps the history of a task it already holds when the late listing has it at the same revision", async () => {
+    const client = new FakeClient();
+    const list = client.listTasks.bind(client);
+    let answer = () => {};
+    client.listTasks = () => new Promise((resolve) => (answer = () => void list().then(resolve)));
+    render(<App client={client} />);
+    await flush();
+    fireEvent.change(screen.getByLabelText("Project"), { target: { value: "repo" } });
+    fireEvent.change(screen.getByLabelText("Objective"), { target: { value: "made early" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await flush();
+    expect(screen.getByText(/No attempts recorded/)).toBeTruthy();
+    await act(async () => answer());
+    await flush();
+    expect(screen.getByText(/No attempts recorded/)).toBeTruthy();
+    expect(screen.queryByText(/has not been loaded/)).toBeNull();
   });
 });
 

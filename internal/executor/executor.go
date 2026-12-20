@@ -1223,6 +1223,9 @@ func (e *Executor) result(a store.Attempt, m message, line []byte) error {
 // storeResult writes the result's artifacts and records the result event in
 // one transaction; the caller holds the lifecycle lock.
 func (e *Executor) storeResult(a store.Attempt, m message, line []byte) error {
+	// Capture from the original protocol bytes, before large answers or payloads
+	// become artifacts. The projection and the event commit together below.
+	usageLine := line
 	var final artifact.Ref
 	if len(m.Result.Final) > 64<<10 {
 		if e.cfg.Artifacts == nil {
@@ -1253,6 +1256,9 @@ func (e *Executor) storeResult(a store.Attempt, m message, line []byte) error {
 		return e.discard(err, final)
 	}
 	err = e.owned(a.ID, func(tx *store.Tx) error {
+		if err := tx.RecordAttemptUsage(context.Background(), a.ID, usageLine); err != nil {
+			return err
+		}
 		if final.Hash != "" {
 			if err := tx.ReferenceArtifact(context.Background(), final.Hash, final.Size, "attempt:"+a.ID+":final"); err != nil {
 				return err

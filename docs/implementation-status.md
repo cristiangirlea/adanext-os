@@ -782,6 +782,72 @@ and host scenarios. This covers M4c.1 to M4c.5 as their evidence sections above 
 - Not covered: the extension has run only in VS Code's test host against the fake engine, never in
   a user's own VS Code with a real engine run.
 
+### M4.7 task usage and attempt history (2026-12-19, #235)
+
+Implemented, not yet verified on CI. First built on 2026-11-23 against `a0ce354` and kept
+uncommitted; brought onto `main` at `fcb4773` for #235, its migration renumbered to 0018 after
+0014 to 0017 shipped (decisions log, 2026-12-19, M4.7).
+
+The pinned engine's source (Harness `823864e`) was read for what its result reports: run totals
+and optional `usage_metadata` (`input_semantics`, `status`, `cost_status`); `cost_is_estimate`
+also marks an estimated cost. Codex input includes cache reads; Claude input excludes cache reads
+and writes. Per-call `usage` events overlap the result totals, and Claude's main-loop events omit
+subagents, so they cannot stand in for a final result.
+
+- Migration 0018 adds a nullable `attempts.usage_json`. The executor projects only token and cost
+  values and their statuses from the result's original bytes and writes them in the ownership
+  transaction of the result event, before a large final or payload becomes an artifact; a failed
+  event write rolls the projection back. A partial index on result events (`events_result`) keeps
+  a task read from scanning a running attempt's other events. No answer text, provider text, path or account data
+  enters it.
+- Older rows stay as they are: one inline result gives positive values for the Claude and Codex
+  adapters; several or artifact-only results and invalid counters stay unknown. In any result
+  without metadata an absent or zero value stays unknown, a single side of it included. Only
+  explicit metadata establishes a known zero.
+- `GET /v1/tasks` adds `attempt_count`. Detail reads and every change's task answer add `history`
+  (newest first, at most 100, marked when truncated) and totals across all attempts. Tokens, input,
+  output and cost sum separately, only when every attempt has that value and every run id is
+  distinct and present; cache tokens count once; an estimate makes its total estimated; overflow
+  and values past JavaScript's exact integer range are unknown; `run_ids_unproven` says when run
+  ids are why. A create answers with an empty history. History has the task's membership
+  boundary.
+- The workspace shows the task's totals and each attempt's, labelled reported, estimated or
+  unknown, with no invoice or plan-balance claim. The task list offers All, Active and History
+  with counts (History: accepted, failed and canceled), over the tasks this coordinator records in
+  projects the reader can access. Opening a task reads it, since the list carries no history.
+- No engine pin, bridge method, filesystem or network access, or provider integration changes.
+
+Unknown data that needs later work: reliable `usage_metadata` from a future engine pin for
+absent totals and an explicit zero cost; an engine contract for a complete aggregate of an
+interrupted run; a bounded, hash-verified read of older artifact-only results; paging beyond 100
+attempts. The person's own engine run records stay M6's verified association. Open for the owner: an
+attempt that never started the engine (refused by a permission decision, canceled while queued,
+failed in preparation) has no run id or usage, so its task's totals stay unknown; it could instead
+count as a known zero or be left out of totals.
+
+- Seen failing before their fixes: the tests for the result index, the run-id explanation, the
+  create answer's empty history, a one-sided result's missing value, and a held history at the
+  listing's revision. The task list's scope tests were seen failing against altered code.
+- windows-latest runs of `ci.yml`'s check job on a throwaway branch. At `537956e` every Go
+  package and `-race` passed, and the browser end-to-end test failed: opening a task now reads
+  it, so a revoked session reaches the sign-in page on that click, which the test now expects.
+  At `84fa0be` all of `scripts/check.sh` passed (run 50542938522).
+- The pull request's first Linux run, at `84fa0be`, passed every step before the JetBrains one,
+  where Maven Central refused a download (HTTP 429).
+- After `84fa0be` a second review led to the fixes for one-sided results and the held history.
+  With them, on Windows: the store package, the usage and history tests of api and executor, the
+  ui typecheck and its 436 tests passed. The full check at the merged head is in #243.
+- `bash scripts/check.sh` on Windows at `537956e` with `GOFLAGS=-p=2`, the machine near its
+  memory commit limit: vet, tidy, build, and the store, `cmd/adad`, artifact, engine, ipc and
+  nowindow tests passed; api, executor and source (unchanged here) hit the 10-minute package
+  timeout; they passed on the runner. The later steps were run on their own: repo
+  rules, scripts, hooks, settings, the lockfile installs, contrast, ui (435 tests, build and
+  page check), client-node (75, 4 skipped); desktop typecheck and build, its unit tests but two
+  `live.test.ts` cases that timed out starting bash (unchanged, passed on the runner); the
+  desktop end-to-end tests with the fix (12 of 13, the 13th failed to launch Electron and
+  passed alone); vscode (93 tests, the `.vsix`, all host scenarios). The JetBrains step did not
+  run here; the runner covers it. `-race` was skipped (no cgo).
+
 ## Decisions log
 
 - **2026-10-16, #76 review fixes: endpoint proof and shutdown order.** A predictable per-user
@@ -2847,6 +2913,17 @@ and host scenarios. This covers M4c.1 to M4c.5 as their evidence sections above 
 
   Reason: the criterion stays tested in a real IDE wherever a licence exists, and CI tests
   everything the plugin decides without one.
+
+- **2026-12-19, M4.7: task usage from final results only (#235).** Usage is recorded per attempt
+  from the engine's final result, as a compact projection written with the result event; the engine
+  pin does not move. Per-call `usage` events cannot prove complete totals and are never added to
+  results. Missing evidence stays unknown, older records are read conservatively and never
+  rewritten, a task total needs every attempt's value and distinct run ids, and history covers the
+  tasks this coordinator records for projects the reader can access. The person's own engine run
+  records stay with M6 (2026-10-16). The work was first done on 2026-11-23 and kept uncommitted;
+  its migration takes 0018, the next free number, since 0014 to 0017 shipped meanwhile.
+  Reason: useful visibility now, without inventing provider billing or importing unrelated run
+  records.
 
 ## Owner actions pending
 

@@ -189,6 +189,7 @@ func TestNonmembersCannotListReadOrChangeTasksOrEvents(t *testing.T) {
 		t.Fatalf("member read: %+v %v", task, err)
 	}
 	tasks, err := s.ListTasks(ctx, "u")
+	task.History = nil // history is loaded only by the detail read
 	if err != nil || len(tasks) != 1 || tasks[0] != task {
 		t.Fatalf("member list: %+v %v", tasks, err)
 	}

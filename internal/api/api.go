@@ -493,6 +493,8 @@ type taskJSON struct {
 	ProviderConfiguration *store.ProviderConfiguration `json:"provider_configuration"`
 	Checks                []store.CheckDefinition      `json:"checks"`
 	Attempt               *taskAttemptJSON             `json:"attempt"`
+	AttemptCount          int                          `json:"attempt_count"`
+	History               *store.TaskHistory           `json:"history,omitempty"`
 	// QueuePosition is the task's 1-based place among the pending attempts of
 	// all users while it is queued; absent otherwise. Only GET reports it.
 	QueuePosition int `json:"queue_position,omitempty"`
@@ -526,6 +528,7 @@ type startedTaskJSON struct {
 
 func taskValue(t store.Task) taskJSON {
 	v := taskJSON{ID: t.ID, Project: t.Project, CreatedBy: t.CreatedBy, Objective: t.Objective, Criteria: t.AcceptanceCriteria, State: t.State, Revision: t.Revision, Created: t.Created, Updated: t.Updated, Snapshot: t.Snapshot, ProviderConfiguration: t.ProviderConfiguration, Checks: t.CheckDefinitions()}
+	v.AttemptCount, v.History = t.AttemptCount, t.History
 	if a := t.Attempt; a.ID != "" {
 		v.Attempt = &taskAttemptJSON{ID: a.ID, State: a.State, QueuePosition: a.QueuePosition, Backend: a.Backend, Model: a.Model, Effort: a.Effort, Mode: a.Mode, ProviderChanges: a.ProviderChanges, ProviderFlagged: a.ProviderFlagged(), TestedCommit: a.TestedCommit, Checks: a.CheckResults(), ChecksFailed: a.ChecksFailed, Decision: decisionValue(a.Decision)}
 		// Keep the existing top-level field for /v1 clients.
@@ -681,7 +684,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 			taskChecks = &checks
 		}
 		_, err = tx.ExecContext(r.Context(), "INSERT INTO tasks(id,project,created_by,objective,acceptance_criteria,state,revision,created,updated,snapshot,checks_json) VALUES(?,?,?,?,?,'draft',0,?,?,?,?)", id, input.Project, user, input.Objective, input.Criteria, at, at, snapshot, checksJSON)
-		return 201, taskValue(store.Task{ID: id, Project: input.Project, CreatedBy: user, Objective: input.Objective, AcceptanceCriteria: input.Criteria, State: store.Draft, Revision: 0, Created: at, Updated: at, Snapshot: input.Snapshot, ProviderConfiguration: provider, Checks: taskChecks}), err
+		return 201, taskValue(store.Task{ID: id, Project: input.Project, CreatedBy: user, Objective: input.Objective, AcceptanceCriteria: input.Criteria, State: store.Draft, Revision: 0, Created: at, Updated: at, Snapshot: input.Snapshot, ProviderConfiguration: provider, Checks: taskChecks, History: store.EmptyTaskHistory()}), err
 	})
 }
 

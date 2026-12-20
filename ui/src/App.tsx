@@ -26,6 +26,7 @@ import { SnapshotTask } from "./workspace/SnapshotTask";
 import { changedCounts, StopAsk } from "./workspace/StopAsk";
 import { TaskForm } from "./workspace/TaskForm";
 import { WorkArea } from "./workspace/WorkArea";
+import { Usage } from "./workspace/Usage";
 
 // The workspace (plan section 3, "Workspace UI"): projects and tasks on the left, the selected
 // task with its review and activity in the middle, its changes, checks and files in a resizable
@@ -166,11 +167,12 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
       try {
         const listed = await client.listTasks();
         // A task created or read while the listing was on its way is newer than the listing: keep
-        // it, and keep the higher revision of a task both hold.
+        // it, and keep the higher revision of a task both hold. At the same revision the held one
+        // stays: it has the history the listing leaves out.
         setTasks((current) => {
           const merged = listed.map((task) => {
             const held = current.find((t) => t.id === task.id);
-            return held && held.revision > task.revision ? held : task;
+            return held && held.revision >= task.revision ? held : task;
           });
           return [...merged, ...current.filter((t) => !listed.some((task) => task.id === t.id))];
         });
@@ -300,10 +302,12 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
     [client],
   );
 
-  // The editor's status bar follows the task the user opens here, each time it is opened.
+  // The editor's status bar follows the task the user opens here, each time it is opened. The
+  // list carries no attempt history, so opening a task reads it.
   const select = (id: string) => {
     setSelectedId(id);
     client.taskOpened?.(id);
+    void refresh(id);
   };
   // A task chosen in the palette comes with the record the palette read, which this list may not
   // hold yet (another window created it) or hold at an older revision. Merge it, open it, and read
@@ -528,6 +532,7 @@ export function App({ client, account, onLeave }: { client: AdaClient; account?:
             {reviewStates.has(selected.state) && selected.attempt && (
               <Review key={`${selected.id}:${selected.attempt.id}`} client={client} task={selected} matrix={matrix} reviewed={reviewed} onTask={replace} onStarted={started} />
             )}
+            <Usage task={selected} />
             <Activity events={events} stream={stream} hasAttempt={Boolean(attemptId)} />
           </>
         ) : importing ? (

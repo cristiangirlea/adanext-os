@@ -510,6 +510,21 @@ run beside M4.3, since it touches only `ui/`; M4.4b comes after both. M4.5 comes
   value written to the allow-list; binary and oversized files reported as not scanned; the
   Playwright flow answers a fake key before it accepts.
 
+- [ ] **M4.7 Task usage and attempt history** (#235). Owns `internal/store` (migration 0018 and a
+  compact projection of the final result's usage), `internal/executor` (the projection written in
+  the transaction of the result event), the task JSON in `internal/api`, the capability wording and
+  `ui/`. From final engine results only: model tokens, input and output, and cost in USD, each
+  reported, estimated or unknown; missing data stays unknown. A task total needs every attempt's
+  value and distinct engine run ids; per-call `usage` events are never added to result totals.
+  Detail and mutation reads carry the newest 100 attempts with totals across all of them; listings
+  carry the attempt count only. The workspace shows usage per task and per attempt, and the task
+  list offers All, Active and History with counts, over the tasks this coordinator records in
+  projects the reader can access, not the person's own engine run records (M6).
+  Acceptance: missing versus explicit zero, cache semantics, estimate propagation, malformed and
+  overflowing counters, duplicate and missing run ids, incomplete sums, legacy records, the
+  history cap, artifact bounding, transaction rollback, reopening, membership removal, and the
+  UI's labels, scopes and accessibility; `scripts/check.sh`.
+
 ## M4b Web access
 
 Nine slices (decisions log, 2026-11-23, M4b in nine slices). M4b.1 first: it is a spike that ends
