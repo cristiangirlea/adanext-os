@@ -60,6 +60,13 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   are cleaned up even after a crash, and a failed renewal is shown to the owner on the desktop and
   in the browser, whose background reads never extend an idle session (#181).
 
+### M4 The workflow
+
+- A task shows its attempts and what each used: model tokens, input, output and cost, taken from
+  the engine's final result and marked reported, estimated or unknown. A missing number is never
+  shown as zero, and a task's total appears only when every attempt has the value and its own
+  engine run. The task list can show all tasks, the active ones or past ones, with counts (#243).
+
 ### Fixes and hardening
 
 - A task chosen in the command palette opens even when the workspace has not read it yet, for
