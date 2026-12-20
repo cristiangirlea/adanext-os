@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -531,6 +532,9 @@ func (e *Executor) runSingleCheck(ctx context.Context, a store.Attempt, active *
 	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
+		if e.beforeCheckRead != nil {
+			e.beforeCheckRead()
+		}
 		buf := make([]byte, 32<<10)
 		for {
 			n, err := outReader.Read(buf)
@@ -567,7 +571,6 @@ func (e *Executor) runSingleCheck(ctx context.Context, a store.Attempt, active *
 	case <-timer.C:
 		timedOut = true
 		_ = supervisor.kill(cmd)
-		_ = outReader.Close()
 		waitErr = <-waitCh
 	case <-active.cancel:
 		stopped = true
@@ -575,12 +578,17 @@ func (e *Executor) runSingleCheck(ctx context.Context, a store.Attempt, active *
 		_ = outReader.Close()
 		waitErr = <-waitCh
 	}
+	if e.afterCheckEnd != nil {
+		e.afterCheckEnd()
+	}
 	duration := time.Since(start).Milliseconds()
 	// Terminate and wait for any remaining descendants before closing outReader
 	// and before inspecting or removing the check's worktree.
 	supervisor.close()
-	_ = outReader.Close()
-	<-readDone
+	// A killed check's log was closed early on purpose: its state says so.
+	if !finishCheckOutput(outReader, readDone, active.cancel, e.cfg.CancelGrace) && !stopped {
+		truncated = true
+	}
 
 	out := singleCheckOutcome{
 		outputBytes: captured.Bytes(),
@@ -617,6 +625,30 @@ func (e *Executor) runSingleCheck(ctx context.Context, a store.Attempt, active *
 		out.state = store.CheckFailed
 	}
 	return out
+}
+
+// finishCheckOutput lets the reader take what an ended check left in its pipe, then closes the
+// pipe. A process that outlived the check can hold the pipe open, so the wait ends after the
+// grace, or at once on a stop. It reports whether the reader reached the end of the output.
+func finishCheckOutput(outReader io.Closer, readDone, stop <-chan struct{}, grace time.Duration) bool {
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	complete := false
+	select {
+	case <-readDone:
+		complete = true
+	case <-timer.C:
+	case <-stop:
+	}
+	// The reader may have reached the end as the wait ended: select chose at random.
+	select {
+	case <-readDone:
+		complete = true
+	default:
+	}
+	_ = outReader.Close()
+	<-readDone
+	return complete
 }
 
 func (e *Executor) saveCheckBaseline(ctx context.Context, attemptID string, b store.CheckBaseline, output []byte) error {

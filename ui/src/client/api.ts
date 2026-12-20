@@ -150,7 +150,8 @@ export interface CheckResult {
 // A check's log as read through the bridge: at most the bridge's cap of it, as text.
 export interface CheckLog {
   text: string;
-  // adad cut the log at the check's output cap (X-Ada-Truncated).
+  // The log is incomplete (X-Ada-Truncated): adad cut it at the check's output cap, or stopped
+  // reading it, on a stop or past the grace, before the check's output ended.
   truncated: boolean;
   // The bridge read only the first part of a longer log.
   partial: boolean;

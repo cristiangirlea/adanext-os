@@ -234,7 +234,7 @@ describe("the checks view", () => {
     const log = screen.getByLabelText("Log of lint");
     expect(log.querySelector("b")).toBeNull();
     expect(log.textContent).toContain("FAIL <b>x</b>U+202E");
-    expect(screen.getByText("The log was cut at the check's output cap.")).toBeTruthy();
+    expect(screen.getByText("The log is incomplete: it reached the check's output cap, or Ada stopped reading it before the check's output ended.")).toBeTruthy();
   });
 });
 
