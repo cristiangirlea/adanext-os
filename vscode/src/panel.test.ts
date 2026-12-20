@@ -20,6 +20,13 @@ function dispatcher() {
 const caller = { id: "panel-1", push() {}, alive: () => true };
 
 describe("the panel's message handler", () => {
+  it("answers a rejected dispatch with the call id and a safe refusal", async () => {
+    const handle = createPanelHandler({ handle: async () => { throw new Error("private details"); } }, caller, () => true);
+    expect(await handle({ type: "call", id: 7, method: "files", args: ["t1", "f"] })).toEqual({
+      type: "result", id: 7, result: { ok: false, error: { code: "internal", status: 0, message: "Ada could not process the panel call" } },
+    });
+  });
+
   it("answers a call with its id and the dispatcher's result", async () => {
     const d = dispatcher();
     const handle = createPanelHandler(d, caller, () => true);
