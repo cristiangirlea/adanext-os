@@ -88,6 +88,22 @@ describe("the dispatcher's allowlist", () => {
 });
 
 describe("reading a task's files", () => {
+  it("refuses lone surrogates before encoding paths but sends valid pairs intact", async () => {
+    for (const allow of [editorMethods, desktopMethods]) {
+      const { fake, dispatcher } = await dispatcherTo((_req, res) => json(res, 200, {}), allow);
+      const c = caller("a");
+      for (const path of ["src/\uD800", "src/\uDC00.txt"]) {
+        expect(await dispatcher.handle(c, "files", ["t1", path])).toMatchObject({ ok: false, error: { code: "malformed_call" } });
+        if (allow === desktopMethods) {
+          expect(await dispatcher.handle(c, "browseRoot", ["r1", path])).toMatchObject({ ok: false, error: { code: "malformed_call" } });
+        }
+      }
+      expect(fake.requests).toHaveLength(0);
+      expect((await dispatcher.handle(c, "files", ["t1", "src/\uD83D\uDE80.txt", "base"])).ok).toBe(true);
+      expect(fake.requests.map((r) => r.url)).toEqual(["/v1/tasks/t1/files?path=src%2F%F0%9F%9A%80.txt&at=base"]);
+    }
+  });
+
   it("reads a path at the agent-changes commit, or at the base when asked, and refuses any other side before a request", async () => {
     const { fake, dispatcher } = await dispatcherTo((_req, res) => json(res, 200, { type: "blob" }), editorMethods);
     const c = caller("a");

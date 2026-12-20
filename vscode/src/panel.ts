@@ -42,7 +42,12 @@ export function createPanelHandler<C extends Caller>(dispatcher: Pick<Dispatcher
     if (restricted(c.method, c.args) && !trusted()) {
       return { type: "result", id: c.id, result: { ok: false, error: { code: "restricted_mode", status: 0, message: "this workspace is in Restricted Mode: trust it to import or start work" } } };
     }
-    return { type: "result", id: c.id, result: await dispatcher.handle(caller, c.method, c.args) };
+    try {
+      return { type: "result", id: c.id, result: await dispatcher.handle(caller, c.method, c.args) };
+    } catch {
+      // Settle the page's pending call without sending exception details to the webview.
+      return { type: "result", id: c.id, result: { ok: false, error: { code: "internal", status: 0, message: "Ada could not process the panel call" } } };
+    }
   };
 }
 
