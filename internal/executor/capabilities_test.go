@@ -2,8 +2,6 @@ package executor
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -47,14 +45,13 @@ func TestHelperFakeCLI(t *testing.T) {
 
 func probeExecutor(t *testing.T, behaviour string) (*Executor, string) {
 	t.Helper()
-	data, err := os.ReadFile(os.Args[0])
+	hash, err := testBinaryHash()
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(data)
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, "cli-env")
-	e := New(Config{EnginePath: os.Args[0], EngineSHA256: hex.EncodeToString(sum[:]), EngineArgs: []string{"-test.run=^TestHelperProbeEngine$"}, StateDir: dir,
+	e := New(Config{EnginePath: os.Args[0], EngineSHA256: hash, EngineArgs: []string{"-test.run=^TestHelperProbeEngine$"}, StateDir: dir,
 		Env: []string{"ADA_PROBE_ENGINE=1", "ADA_FAKE_CLI=" + behaviour, "ADA_FAKE_CLI_ENV=" + envFile}})
 	e.versionArgs = []string{"-test.run=^TestHelperFakeCLI$"}
 	return e, envFile

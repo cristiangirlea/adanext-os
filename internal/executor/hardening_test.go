@@ -575,6 +575,7 @@ func TestStopAfterAForcedKillCutsOffTheBufferedEventBacklog(t *testing.T) {
 }
 
 func TestOneFailureRecordsOneCause(t *testing.T) {
+	t.Parallel()
 	// One engine exits by itself before hello, another is shut down after a
 	// bad hello and exits on its closed stdin: neither is killed. The third
 	// sends a fatal error, which is the cause: no executor_error repeats it.
@@ -655,6 +656,7 @@ func preparingOutcome(t *testing.T, s *store.Store, errc <-chan error) (recoveri
 }
 
 func TestAStreamEndedByAStopIsNotACause(t *testing.T) {
+	t.Parallel()
 	// The stop begins once the start is written; its shutdown closes stdin, on
 	// which the engine exits, and only then does the stream end.
 	e, s, _, _ := testExecutor(t, "exit_on_stdin_close")
@@ -668,6 +670,7 @@ func TestAStreamEndedByAStopIsNotACause(t *testing.T) {
 }
 
 func TestAStreamEndedByAnUnrecordedStopIsACause(t *testing.T) {
+	t.Parallel()
 	// A signal stops the executor with no stop recorded, so the end of the
 	// stream is the only cause the attempt can show.
 	e, s, _, _ := testExecutor(t, "exit_on_stdin_close")
@@ -681,6 +684,7 @@ func TestAStreamEndedByAnUnrecordedStopIsACause(t *testing.T) {
 }
 
 func TestAnEngineThatFailsBeforeAStopRecordsItsExit(t *testing.T) {
+	t.Parallel()
 	// The engine exits by itself while its child holds stdout; the stop that
 	// follows closes stdout, but the engine's exit is the cause.
 	e, s, _, marker := testExecutor(t, "crash_with_child_stdout")

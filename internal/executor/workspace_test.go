@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/cristiangirlea/ada-os/internal/source"
@@ -25,7 +27,16 @@ import (
 // machine's own system and global config left out.
 func fixtureGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "init.defaultBranch=main"}, args...)...)
+	out, err := runFixtureGit(dir, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func runFixtureGit(dir string, args ...string) (string, error) {
+	// No background maintenance: it would still be changing the repository while a test copies it.
+	cmd := exec.Command("git", append([]string{"-c", "init.defaultBranch=main", "-c", "gc.auto=0", "-c", "maintenance.auto=false"}, args...)...)
 	cmd.Dir = dir
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(kv), "GIT_") {
@@ -36,9 +47,9 @@ func fixtureGit(t *testing.T, dir string, args ...string) string {
 		"GIT_AUTHOR_NAME=Ada Test", "GIT_AUTHOR_EMAIL=ada@example.com", "GIT_COMMITTER_NAME=Ada Test", "GIT_COMMITTER_EMAIL=ada@example.com")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		return "", fmt.Errorf("git %s: %w\n%s", strings.Join(args, " "), err, out)
 	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(string(out)), nil
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -83,6 +94,71 @@ func waitAttemptPrepared(t *testing.T, s *store.Store, want string) store.Attemp
 	return waitAttemptWithin(t, s, want, preparationBound)
 }
 
+var (
+	repositoryOnce  sync.Once
+	repositoryFiles fstest.MapFS
+	repositoryErr   error
+)
+
+// importedRepository is the repository workspaceExecutor imports, with one commit, staged, unstaged
+// and untracked work. Git builds it once; each test gets its own copy of the files.
+func importedRepository(t *testing.T) fstest.MapFS {
+	t.Helper()
+	dir := t.TempDir() // Outside the Once: a failure here is this test's alone.
+	repositoryOnce.Do(func() { repositoryFiles, repositoryErr = buildRepository(dir) })
+	if repositoryErr != nil {
+		t.Fatalf("build the imported repository: %v", repositoryErr)
+	}
+	return repositoryFiles
+}
+
+func buildRepository(dir string) (fstest.MapFS, error) {
+	git := func(args ...string) func() error {
+		return func() error { _, err := runFixtureGit(dir, args...); return err }
+	}
+	write := func(name, content string) func() error {
+		return func() error { return os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644) }
+	}
+	for _, step := range []func() error{
+		git("init", "-q"),
+		write("a.txt", "one\n"),
+		git("add", "a.txt"),
+		git("commit", "-q", "-m", "first"),
+		write("a.txt", "one\nstaged\n"),
+		git("add", "a.txt"),
+		write("a.txt", "one\nstaged\nunstaged\n"),
+		func() error { return os.Mkdir(filepath.Join(dir, "notes"), 0o755) },
+		write("notes/n.bin", "\x00\x01note\r\n"),
+	} {
+		if err := step(); err != nil {
+			return nil, err
+		}
+	}
+	files := fstest.MapFS{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || path == dir {
+			return err
+		}
+		name, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		file := &fstest.MapFile{Mode: info.Mode()}
+		if !d.IsDir() {
+			if file.Data, err = os.ReadFile(path); err != nil {
+				return err
+			}
+		}
+		files[filepath.ToSlash(name)] = file
+		return nil
+	})
+	return files, err
+}
+
 // workspaceExecutor is testExecutor with project p imported from a
 // repository holding staged, unstaged and untracked work, and the task bound
 // to a snapshot of it. Its cleanup stops the executor before the temporary
@@ -95,14 +171,9 @@ func workspaceExecutor(t *testing.T, script string) (e *Executor, s *store.Store
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixtureGit(t, repo, "init", "-q")
-	writeFile(t, filepath.Join(repo, "a.txt"), "one\n")
-	fixtureGit(t, repo, "add", "a.txt")
-	fixtureGit(t, repo, "commit", "-q", "-m", "first")
-	writeFile(t, filepath.Join(repo, "a.txt"), "one\nstaged\n")
-	fixtureGit(t, repo, "add", "a.txt")
-	writeFile(t, filepath.Join(repo, "a.txt"), "one\nstaged\nunstaged\n")
-	writeFile(t, filepath.Join(repo, "notes", "n.bin"), "\x00\x01note\r\n")
+	if err := os.CopyFS(repo, importedRepository(t)); err != nil {
+		t.Fatal(err)
+	}
 	g, err := source.Resolve(ctx, filepath.Join(dir, "git"))
 	if err != nil {
 		t.Fatal(err)
