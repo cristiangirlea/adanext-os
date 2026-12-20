@@ -205,13 +205,14 @@ function isListenerSetting(value: unknown): boolean {
   );
 }
 function isChooserPath(value: unknown): value is string {
-  return isCommitPath(value) && !/[\uD800-\uDFFF]/u.test(value) && (value === "" ||
+  return isCommitPath(value) && (value === "" ||
     (!/[:\\\0]/.test(value) && value.split("/").every(part => part !== "" && part !== "." && part !== "..")));
 }
 
 // A path inside a commit, as the files route takes it: never a host path, which it cannot reach.
 function isCommitPath(value: unknown): value is string {
-  return typeof value === "string" && value.length <= maxCommitPath && !value.includes("\u0000");
+  // encodeURIComponent throws on lone surrogates. Unicode mode leaves valid pairs intact.
+  return typeof value === "string" && value.length <= maxCommitPath && !/[\0\uD800-\uDFFF]/u.test(value);
 }
 // A folder from the dialog: an absolute local path. A UNC or device path is refused, as adad
 // refuses it.
