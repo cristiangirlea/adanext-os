@@ -27,6 +27,16 @@ export interface WorkspaceActions {
   test?: { taskStatusText(): string; nextPick(): Promise<ShownPick> };
 }
 
+// Return only this invocation's error notice to the test host.
+export function startCommand(actions: Actions, testMode: boolean) {
+  if (!testMode) return () => startTask(actions);
+  return async () => {
+    let notice: string | undefined;
+    await startTask({ ...actions, error: (message) => { notice = message; actions.error(message); } });
+    return notice;
+  };
+}
+
 export function createWorkspaceActions(context: vscode.ExtensionContext, socket: () => Promise<string>, testMode: boolean): WorkspaceActions {
   const shown: ShownPick[] = [];
   const waiting: ((pick: ShownPick) => void)[] = [];
@@ -127,7 +137,7 @@ export function createWorkspaceActions(context: vscode.ExtensionContext, socket:
   const changes: ChangesActions = { call, contents, pick, info: actions.info, error: actions.error, followed: () => follower.followed(), open: openChanges, progress: withProgress };
   context.subscriptions.push(
     registerChanges(contents),
-    vscode.commands.registerCommand("adanext.startTask", () => startTask(actions)),
+    vscode.commands.registerCommand("adanext.startTask", startCommand(actions, testMode)),
     vscode.commands.registerCommand("adanext.cancelTask", () => cancelTask(actions)),
     vscode.commands.registerCommand("adanext.followTask", () => followTask(actions)),
     vscode.commands.registerCommand("adanext.showChanges", () => showChanges(changes)),
