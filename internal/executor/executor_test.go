@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -582,50 +583,101 @@ func TestHelperFakeEngine(t *testing.T) {
 	os.Exit(0)
 }
 
+// testBinaryHash is the hash of this test binary, which plays the engine: read once for every test.
+var testBinaryHash = sync.OnceValues(func() (string, error) {
+	data, err := os.ReadFile(os.Args[0])
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), err
+})
+
+type storeSeed struct {
+	database   []byte
+	generation int64
+	engineHash string
+}
+
+var (
+	seedOnce   sync.Once
+	sharedSeed storeSeed
+	seedErr    error
+)
+
+// seededStore is the database every testExecutor starts from, made once by the real migrations and
+// store calls. Each test opens its own copy: running the migrations per test took most of the setup.
+func seededStore(t *testing.T) storeSeed {
+	t.Helper()
+	dir := t.TempDir() // Outside the Once: a failure here is this test's alone.
+	seedOnce.Do(func() { sharedSeed, seedErr = buildSeed(filepath.Join(dir, "state.db")) })
+	if seedErr != nil {
+		t.Fatalf("seed the store: %v", seedErr)
+	}
+	return sharedSeed
+}
+
+func buildSeed(path string) (seed storeSeed, err error) {
+	if seed.engineHash, err = testBinaryHash(); err != nil {
+		return seed, err
+	}
+	if seed.generation, err = seedStore(path, seed.engineHash); err != nil {
+		return seed, err
+	}
+	// The last close folds the write-ahead log into the file; a log left behind would be lost here.
+	if _, err := os.Stat(path + "-wal"); err == nil {
+		return seed, errors.New("the closed store still has a write-ahead log")
+	}
+	seed.database, err = os.ReadFile(path)
+	return seed, err
+}
+
+func seedStore(path, engineHash string) (generation int64, err error) {
+	ctx := context.Background()
+	s, err := store.Open(ctx, path)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { err = errors.Join(err, s.Close()) }()
+	if err := s.CreateUser(ctx, "u", "user"); err != nil {
+		return 0, err
+	}
+	if _, err := s.Do(ctx, "u", "project", "project", nil, func(tx *store.Tx) ([]byte, error) {
+		_, err := tx.ExecContext(ctx, "INSERT INTO projects(id,name,source_path,created,default_mode) VALUES('p','p','/never-use','now','yolo')")
+		return []byte("ok"), err
+	}); err != nil {
+		return 0, err
+	}
+	if err := s.AddMember(ctx, "p", "u", "owner"); err != nil {
+		return 0, err
+	}
+	if err := s.CreateTask(ctx, "u", "task", "p", "objective", "criteria"); err != nil {
+		return 0, err
+	}
+	if err := s.Transition(ctx, "u", "task", store.Draft, store.Ready, 0); err != nil {
+		return 0, err
+	}
+	if err := s.Transition(ctx, "u", "task", store.Ready, store.Preparing, 1); err != nil {
+		return 0, err
+	}
+	generation, _, err = s.BumpAndRecover(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return generation, s.CreateAttempt(ctx, store.Attempt{ID: "attempt", Task: "task", Actor: "u", Backend: "codex", Mode: "auto", Executor: "local", OwnershipGeneration: generation, EngineSHA256: engineHash, State: "pending"})
+}
+
 func testExecutor(t *testing.T, script string) (*Executor, *store.Store, string, string) {
 	t.Helper()
-	ctx := context.Background()
+	seed := seededStore(t)
 	dir := t.TempDir()
-	s, err := store.Open(ctx, filepath.Join(dir, "state.db"))
+	path := filepath.Join(dir, "state.db")
+	if err := os.WriteFile(path, seed.database, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	if err := s.CreateUser(ctx, "u", "user"); err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.Do(ctx, "u", "project", "project", nil, func(tx *store.Tx) ([]byte, error) {
-		_, err := tx.ExecContext(ctx, "INSERT INTO projects(id,name,source_path,created,default_mode) VALUES('p','p','/never-use','now','yolo')")
-		return []byte("ok"), err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddMember(ctx, "p", "u", "owner"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CreateTask(ctx, "u", "task", "p", "objective", "criteria"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Transition(ctx, "u", "task", store.Draft, store.Ready, 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Transition(ctx, "u", "task", store.Ready, store.Preparing, 1); err != nil {
-		t.Fatal(err)
-	}
-	generation, _, err := s.BumpAndRecover(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := sha256.Sum256(data)
-	want := hex.EncodeToString(hash[:])
-	if err := s.CreateAttempt(ctx, store.Attempt{ID: "attempt", Task: "task", Actor: "u", Backend: "codex", Mode: "auto", Executor: "local", OwnershipGeneration: generation, EngineSHA256: want, State: "pending"}); err != nil {
-		t.Fatal(err)
-	}
+	generation, want := seed.generation, seed.engineHash
 	a, err := artifact.Open(filepath.Join(dir, "artifacts"))
 	if err != nil {
 		t.Fatal(err)
