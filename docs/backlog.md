@@ -886,7 +886,7 @@ lacks fails a test.
     encoded path and with `base`.
   - **The contract file:** every scenario passes in both clients, and `editorMethods` equals the
     file's list.
-- [ ] **M4e.2 The plugin and `adad`.** `jetbrains/plugin/` is built with the IntelliJ Platform
+- [x] **M4e.2 The plugin and `adad`** (#92: #222, 2026-12-11). `jetbrains/plugin/` is built with the IntelliJ Platform
   Gradle Plugin against one IntelliJ Platform version, pinned exactly; `since-build` is that
   version's branch, a minimum and not a pin.
   - **Finding `adad`.** On the first project opened, an application service connects to an `adad`
