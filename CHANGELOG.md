@@ -86,6 +86,8 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
 - The desktop, VS Code and JetBrains now allow up to five seconds by default to check for a
   running coordinator. They distinguish a handshake timeout from an invalid proof and never
   start a second coordinator after a handshake timeout (#231).
+- The desktop and VS Code refuse to read a task file if its path contains malformed Unicode.
+  The VS Code panel now reports the error instead of leaving the request pending (#248).
 
 ## [0.1.0] - 2026-12-01
 
