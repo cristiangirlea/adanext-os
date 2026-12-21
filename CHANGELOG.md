@@ -88,6 +88,9 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   start a second coordinator after a handshake timeout (#231).
 - The desktop and VS Code refuse to read a task file if its path contains malformed Unicode.
   The VS Code panel now reports the error instead of leaving the request pending (#248).
+- A check that ends or times out quickly keeps the output it printed: Ada reads what is left in
+  its pipe before closing it, for at most the grace period and only until a stop. A log cut short
+  that way is marked incomplete, and the check view's note says so (#249).
 
 ## [0.1.0] - 2026-12-01
 
