@@ -40,7 +40,8 @@ interface Request {
   idempotent?: boolean;
   // Sends {} where the route reads an empty JSON object as no input.
   emptyObject?: boolean;
-  poll?: boolean;
+  // A read the person made by being there; adad extends the session's idle time for no other read.
+  use?: boolean;
 }
 
 function localOnly(): Promise<never> {
@@ -98,8 +99,7 @@ export function createHttpsClient(options: HttpsOptions = {}): AdaClient {
     }
     if (request.revision !== undefined) headers["If-Match"] = `"${request.revision}"`;
     if (request.idempotent) headers["Idempotency-Key"] = crypto.randomUUID();
-    // adad serves a poll without extending the session's idle time.
-    if (request.poll) headers["Ada-Poll"] = "1";
+    if (method === "GET" && !request.use) headers["Ada-Poll"] = "1";
     let res: Response;
     try {
       res = await doFetch(path, { method, headers, body, credentials: "same-origin", cache: "no-store" });
@@ -361,8 +361,8 @@ export function createHttpsClient(options: HttpsOptions = {}): AdaClient {
     installDnsToken: localOnly,
     removeDnsToken: localOnly,
     projects: () => call("GET", "/v1/projects"),
-    account: () => call("GET", "/v1/account"),
-    pollAccount: () => call("GET", "/v1/account", { poll: true }),
+    account: () => call("GET", "/v1/account", { use: true }),
+    pollAccount: () => call("GET", "/v1/account"),
     ownSessions: () => call("GET", "/v1/account/sessions"),
     revokeOwnSession: (sessionId) => none("DELETE", `/v1/account/sessions/${id(sessionId)}`, { emptyObject: true }),
     ownCredentials: () => call("GET", "/v1/account/credentials"),
