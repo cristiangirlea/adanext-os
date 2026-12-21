@@ -21,6 +21,7 @@ kotlin {
 
 dependencies {
     implementation(project(":client"))
+    implementation(libs.serialization.json)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.launcher)
     testRuntimeOnly("junit:junit:4.13.2")
@@ -61,6 +62,13 @@ intellijPlatform {
     }
 }
 
+// The shared UI as built by `npm run build` in ui/, which the panel serves.
+val uiBundle = rootProject.projectDir.resolve("../ui/dist")
+tasks.processResources {
+    doFirst { check(uiBundle.resolve("index.html").isFile) { "ui/dist/index.html is missing: build ui first" } }
+    from(uiBundle) { into("adanext-ui") }
+}
+
 tasks.test {
     useJUnitPlatform()
 }
@@ -84,7 +92,7 @@ tasks.named<Test>("testUi") {
     )
     systemProperty("adanext.ideDiagnosticPattern", diagnostic.pattern)
     addTestOutputListener { descriptor, event ->
-        if (descriptor.className == "si.adanext.plugin.CoordinatorIdeTest") {
+        if (descriptor.className in setOf("si.adanext.plugin.CoordinatorIdeTest", "si.adanext.plugin.PanelIdeTest")) {
             val line = event.message.trim()
             if (diagnostic.matches(line)) logger.lifecycle(line)
         }
@@ -110,6 +118,7 @@ tasks.register("checkPluginZip") {
     dependsOn("buildPlugin")
     inputs.file(pluginZip)
     inputs.files(pluginClasses, clientClasses)
+    inputs.dir(uiBundle)
     doLast {
         ZipFile(pluginZip.get().asFile).use { zip ->
             val files = zip.entries().asSequence().filterNot { it.isDirectory }.toList()
@@ -137,6 +146,12 @@ tasks.register("checkPluginZip") {
                 }
             }
             check("META-INF/plugin.xml" in entries.getValue(pluginJar.get())) { "Missing plugin descriptor" }
+            val bundled = uiBundle.walkTopDown().filter { it.isFile }
+                .map { "adanext-ui/" + it.relativeTo(uiBundle).invariantSeparatorsPath }.toSet()
+            val packed = entries.getValue(pluginJar.get()).filter { it.startsWith("adanext-ui/") && !it.endsWith("/") }.toSet()
+            check("adanext-ui/index.html" in packed && packed == bundled) {
+                "The plugin's UI differs from ui/dist: extra ${packed - bundled}, missing ${bundled - packed}"
+            }
             check(entries.values.flatten().none {
                 it.substringAfterLast('/') == "adad.token" ||
                     it.startsWith("com/intellij/ide/starter/") || it.startsWith("com/intellij/driver/")

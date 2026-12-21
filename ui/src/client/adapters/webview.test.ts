@@ -27,6 +27,7 @@ async function settle(): Promise<void> {
 
 afterEach(() => {
   delete (globalThis as { acquireVsCodeApi?: unknown }).acquireVsCodeApi;
+  delete (globalThis as { adanextQuery?: unknown }).adanextQuery;
 });
 
 describe("the webview adapter", () => {
@@ -36,12 +37,49 @@ describe("the webview adapter", () => {
     expect(hasWebview()).toBe(true);
   });
 
+  it("is chosen in a JetBrains IDE's panel too, where each message goes as JSON through the plugin's query function", async () => {
+    const queries: { request: string; persistent?: boolean }[] = [];
+    (globalThis as { adanextQuery?: unknown }).adanextQuery = (query: { request: string }) => { queries.push(query); };
+    expect(hasWebview()).toBe(true);
+    const client = createWebviewClient();
+    expect(client.channel).toBe("editor");
+    const tasks = client.listTasks();
+    const sent = queries.map((q) => JSON.parse(q.request) as Posted);
+    expect(sent).toEqual([{ type: "loaded", page: expect.any(String) }, { type: "call", id: 1, method: "listTasks", args: [] }]);
+    expect(queries.every((q) => q.persistent === false)).toBe(true);
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "result", id: 1, result: { ok: true, value: [] } } }));
+    expect(await tasks).toEqual([]);
+  });
+
+  it("drops an answer named for another page, such as the one before a reload", async () => {
+    const h = host();
+    const client = createWebviewClient(h.api, h.target);
+    const page = (h.loaded[0] as { page: string }).page;
+    const other = crypto.randomUUID();
+    let settled = false;
+    const tasks = client.listTasks().then((value) => { settled = true; return value; });
+    const id = h.posted[0]!.id;
+    h.send({ type: "result", id, result: { ok: true, value: ["old"] }, page: other });
+    await settle();
+    expect(settled).toBe(false);
+    h.send({ type: "result", id, result: { ok: true, value: ["new"] }, page });
+    expect(await tasks).toEqual(["new"]);
+    // VS Code names no page: its answers are taken as they come.
+    const second = client.listTasks();
+    h.send({ type: "result", id: h.posted[1]!.id, result: { ok: true, value: [] } });
+    expect(await second).toEqual([]);
+    // Two pages never share a name.
+    const again = host();
+    createWebviewClient(again.api, again.target);
+    expect((again.loaded[0] as { page: string }).page).not.toBe(page);
+  });
+
   it("posts each call with its own id and resolves it from the matching answer", async () => {
     const h = host();
     const client = createWebviewClient(h.api, h.target);
     expect(client.channel).toBe("editor");
     // The panel hears of the page's start before any call.
-    expect(h.loaded).toEqual([{ type: "loaded" }]);
+    expect(h.loaded).toEqual([{ type: "loaded", page: expect.stringMatching(/^[A-Za-z0-9-]{1,64}$/) }]);
     expect(h.posted).toEqual([]);
     const tasks = client.listTasks();
     const task = client.getTask("t1");
