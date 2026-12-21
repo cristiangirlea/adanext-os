@@ -4,6 +4,7 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.ControlFlowException
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.startup.ProjectActivity
@@ -58,6 +59,7 @@ internal class Connector(
     private val binary: () -> String?,
     private val start: (String) -> Unit,
     private val refresh: () -> Unit,
+    private val logger: Logger = Logger.getInstance(CoordinatorConnection::class.java),
 ) {
     private val first = FirstConnection(executor)
 
@@ -73,7 +75,10 @@ internal class Connector(
     fun connect(retryWhenBusy: Boolean = false): CompletableFuture<ConnectionStatus> = first.run(retryWhenBusy) {
         failure = null
         show(ConnectionStatus.CHECKING)
-        val result = connectionResult({ failure = it }) {
+        val result = connectionResult({ error ->
+            failure = error.message
+            logger.warn("Ada could not connect to adad", error)
+        }) {
             discover(local = isLocalMode(productMode()), probe = probe, binary = binary, start = start, report = ::show)
         }
         show(result)
@@ -86,13 +91,13 @@ internal class Connector(
     }
 }
 
-internal inline fun connectionResult(reportFailure: (String?) -> Unit, connect: () -> ConnectionStatus): ConnectionStatus =
+internal inline fun connectionResult(reportFailure: (Throwable) -> Unit, connect: () -> ConnectionStatus): ConnectionStatus =
     try {
         connect()
     } catch (error: Throwable) {
         if (error is ControlFlowException || error is CancellationException) throw error
         if (error is InterruptedException) Thread.currentThread().interrupt()
-        reportFailure(error.message)
+        reportFailure(error)
         ConnectionStatus.FAILED
     }
 

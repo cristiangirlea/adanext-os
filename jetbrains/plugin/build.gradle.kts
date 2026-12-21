@@ -76,8 +76,13 @@ tasks.named<Test>("testUi") {
     val diagnostic = Regex(
         "Ada IDE stage=(PROJECTS|REQUESTS|LAUNCHER|RELEASE|READY|STOPPED|REMOTE_TOOLTIP|STARTING|CONNECTED|NOT_FOUND|LOCAL_ONLY) " +
             "outcome=(open-failed|open-declined|open-cancelled|observation-failed|timeout) " +
-            "request=[012] observed=[0-9]{1,10} expected=[12] launcher=(true|false) released=(true|false)"
+            "request=[012] observed=[0-9]{1,10} expected=[12] launcher=(true|false) released=(true|false)" +
+            "( tooltip=(Looking for adad|Connected to adad|Starting adad|redacted|unavailable|" +
+            "Set Ada coordinator path in Settings to the absolute path of adad[.]|" +
+            "Ada is unavailable in remote development[.]|Ada could not connect to adad[.]|" +
+            "endpoint handshake timed out|endpoint authentication failed|adad did not answer in time))?"
     )
+    systemProperty("adanext.ideDiagnosticPattern", diagnostic.pattern)
     addTestOutputListener { descriptor, event ->
         if (descriptor.className == "si.adanext.plugin.CoordinatorIdeTest") {
             val line = event.message.trim()

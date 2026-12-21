@@ -52,12 +52,16 @@ internal class IdeWait(
         }
     }
 
-    fun until(stage: IdeStage, expected: Int = 1, deadline: Long = ideDeadline(), request: Int = 0, observe: () -> Int) {
+    fun until(
+        stage: IdeStage, expected: Int = 1, deadline: Long = ideDeadline(), request: Int = 0,
+        tooltip: (() -> String)? = null, observe: () -> Int,
+    ) {
         var observed = 0
 
         fun fail(outcome: String, failedRequest: Int = request): Nothing {
             val message = "Ada IDE stage=$stage outcome=$outcome request=$failedRequest observed=$observed expected=$expected " +
-                "launcher=${Files.isRegularFile(launcher)} released=${Files.isRegularFile(release)}"
+                "launcher=${Files.isRegularFile(launcher)} released=${Files.isRegularFile(release)}" +
+                if (outcome == "timeout" && tooltip != null) " tooltip=${safeTooltip(tooltip)}" else ""
             // Driver can wrap failures and Gradle normally prints just their types and lines.
             System.err.println(message)
             throw AssertionError(message)
@@ -86,5 +90,24 @@ internal class IdeWait(
             if (System.nanoTime() >= deadline) fail("timeout")
             Thread.sleep(100)
         }
+    }
+
+    // Exceptions can contain local paths. Only fixed widget messages belong in the CI log.
+    private fun safeTooltip(read: () -> String): String = try {
+        when (val text = read()) {
+            "Looking for adad", "Connected to adad", "Starting adad",
+            "Set Ada coordinator path in Settings to the absolute path of adad.",
+            "Ada is unavailable in remote development.", "Ada could not connect to adad.",
+            "endpoint handshake timed out", "endpoint authentication failed", "adad did not answer in time" -> text
+            else -> "redacted"
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (interrupted: InterruptedException) {
+        throw interrupted
+    } catch (_: Exception) {
+        "unavailable"
+    } catch (_: AssertionError) {
+        "unavailable"
     }
 }
