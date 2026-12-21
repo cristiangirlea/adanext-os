@@ -78,6 +78,8 @@ type issuerConfig struct {
 	log       io.Writer
 }
 
+type withTimeoutFunc = func(context.Context, time.Duration) (context.Context, context.CancelFunc)
+
 // issuer obtains the listener's certificate through ACME's DNS-01 challenge and renews it, with
 // its own timers for the challenge records' cleanup.
 type issuer struct {
@@ -85,6 +87,7 @@ type issuer struct {
 	propagationTimeout time.Duration
 	propagationPoll    time.Duration
 	issueTimeout       time.Duration                      // bounds one issuance
+	withTimeout        withTimeoutFunc                    // test seam: starts that bound; context.WithTimeout otherwise
 	cleanupTimeout     time.Duration                      // bounds one record's cleanup
 	step               func(string) error                 // test seam: called at each named point; an error stops there
 	served             func() *tlsPair                    // the pair the listener serves, nil when none
@@ -159,7 +162,7 @@ func newIssuer(cfg issuerConfig) *issuer {
 	if cfg.log == nil {
 		cfg.log = io.Discard
 	}
-	i := &issuer{issuerConfig: cfg, propagationTimeout: 2 * time.Minute, propagationPoll: 5 * time.Second, issueTimeout: issuanceTimeout, cleanupTimeout: time.Minute, kick: make(chan struct{}, 1)}
+	i := &issuer{issuerConfig: cfg, propagationTimeout: 2 * time.Minute, propagationPoll: 5 * time.Second, issueTimeout: issuanceTimeout, withTimeout: context.WithTimeout, cleanupTimeout: time.Minute, kick: make(chan struct{}, 1)}
 	i.served = func() *tlsPair { return nil }
 	i.install = func([]byte, []byte) error { return errors.New("no listener") }
 	i.loadDNS()
@@ -581,7 +584,7 @@ func (i *issuer) issue(ctx context.Context) {
 		i.mu.Unlock()
 	}()
 	stop := ctx
-	ctx, cancel := context.WithTimeout(ctx, i.issueTimeout)
+	ctx, cancel := i.withTimeout(ctx, i.issueTimeout)
 	defer cancel()
 	if err := i.at("issuance-started"); err != nil {
 		return
