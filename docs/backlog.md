@@ -510,7 +510,7 @@ run beside M4.3, since it touches only `ui/`; M4.4b comes after both. M4.5 comes
   value written to the allow-list; binary and oversized files reported as not scanned; the
   Playwright flow answers a fake key before it accepts.
 
-- [ ] **M4.7 Task usage and attempt history** (#235). Owns `internal/store` (migration 0018 and a
+- [x] **M4.7 Task usage and attempt history** (#235: #243, 2026-12-20). Owns `internal/store` (migration 0018 and a
   compact projection of the final result's usage), `internal/executor` (the projection written in
   the transaction of the result event), the task JSON in `internal/api`, the capability wording and
   `ui/`. From final engine results only: model tokens, input and output, and cost in USD, each
