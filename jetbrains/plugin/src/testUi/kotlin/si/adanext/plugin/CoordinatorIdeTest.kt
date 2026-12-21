@@ -85,6 +85,7 @@ class CoordinatorIdeTest {
         withCoordinator {
             val run = launchIde("running", LocalProjectInfo(project), setting = "invalid-relative-path") {
                 assertStatus(IdeStage.CONNECTED)
+                assertTrue(service<ConnectionRef>().`tooltip$adanext_jetbrains_plugin`() == "Connected to adad")
                 service<SettingsRef>().setCoordinatorPath(binary("launcher"))
             }
             val options = run.paths.configDir.resolve("options/adanext.xml")
@@ -266,7 +267,10 @@ class CoordinatorIdeTest {
         if (stage == IdeStage.CONNECTED && release.exists()) {
             wait.until(IdeStage.READY, deadline = deadline) { if (client.probeCoordinator()) 1 else 0 }
         }
-        wait.until(stage, count, deadline) { ui.xx { byVisibleText(text) }.list().size }
+        // The widget reads this service even when its label has not appeared in either window.
+        wait.until(stage, count, deadline, tooltip = { service<ConnectionRef>().`tooltip$adanext_jetbrains_plugin`() }) {
+            ui.xx { byVisibleText(text) }.list().size
+        }
         if (stage == IdeStage.STARTING) {
             wait.until(IdeStage.LAUNCHER, deadline = deadline) { if (launcherLog.exists()) 1 else 0 }
         }
