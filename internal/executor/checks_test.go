@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,6 +43,14 @@ func TestHelperCheck(t *testing.T) {
 	case "fail":
 		fmt.Println("check failed")
 		os.Exit(7)
+	case "print_and_hang":
+		fmt.Println("check printed this")
+		for {
+			time.Sleep(time.Hour)
+		}
+	case "over_small_cap":
+		fmt.Print(strings.Repeat("A", 2048)) // Within a pipe's buffer, so it exits before any read.
+		os.Exit(5)
 	case "timeout_tree":
 		marker := args[1]
 		child := exec.Command(os.Args[0], "-test.run=^TestHelperCheck$", "--", "hold_child", marker)
@@ -396,6 +406,137 @@ func TestCheckOutputPastCapEndsWithItsOwnExitCodeAndMarksTruncated(t *testing.T)
 	}
 }
 
+// readAfterTheEnd makes each check's reader start only after the check has ended, as on a busy
+// machine, and calls atEnd, if set, as each check ends.
+// It serves one check definition: its baseline and the check itself.
+func readAfterTheEnd(e *Executor, atEnd func(n int)) {
+	ended := make(chan struct{}, 2)
+	var count atomic.Int32
+	e.afterCheckEnd = func() {
+		if atEnd != nil {
+			atEnd(int(count.Add(1)))
+		}
+		ended <- struct{}{}
+	}
+	e.beforeCheckRead = func() {
+		<-ended
+		time.Sleep(300 * time.Millisecond)
+	}
+}
+
+func TestACheckKeepsWhatItPrintedWhenItEndsBeforeItsOutputIsRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, mode, timeout string
+		limit               int64
+		state               store.CheckState
+		want                string
+		truncated           bool
+	}{
+		{"it exits", "fail", "", 0, store.CheckFailed, "check failed\n", false},
+		{"it times out", "print_and_hang", "3s", 0, store.CheckTimedOut, "check printed this\n", false},
+		{"it prints past its limit", "over_small_cap", "", 1024, store.CheckFailed, strings.Repeat("A", 1024), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e, s, _, _, _ := workspaceExecutor(t, "happy")
+			e.cfg.CancelGrace = naturalExitGrace
+			readAfterTheEnd(e, nil)
+			setTaskChecksForTest(t, s, []store.CheckDefinition{
+				{Name: "quick", Argv: checkHelperArgv(tc.mode), Timeout: tc.timeout, MaxOutputBytes: tc.limit},
+			})
+			e.LaunchAttempt("attempt")
+			task := waitTaskState(t, s, store.AwaitingReview)
+			results := task.Attempt.CheckResults()
+			if len(results) != 1 || results[0].State != tc.state || results[0].Truncated != tc.truncated || results[0].OutputSize != int64(len(tc.want)) {
+				t.Fatalf("results = %+v, want %s with %d bytes of output", results, tc.state, len(tc.want))
+			}
+			rc, err := e.cfg.Artifacts.Open(results[0].OutputArtifact)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rc.Close()
+			if data, err := io.ReadAll(rc); err != nil || string(data) != tc.want {
+				t.Fatalf("output = %q, %v, want %q", data, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestAStopWhileAnEndedCheckIsBeingReadEndsTheWaitAndMarksItsOutputCut(t *testing.T) {
+	t.Parallel()
+	e, s, _, _, _ := workspaceExecutor(t, "happy")
+	e.cfg.CancelGrace = naturalExitGrace
+	readAfterTheEnd(e, func(n int) {
+		if n == 2 { // The check itself, after its baseline.
+			e.CancelTask("task")
+		}
+	})
+	setTaskChecksForTest(t, s, []store.CheckDefinition{
+		{Name: "quick", Argv: checkHelperArgv("fail")},
+	})
+	e.LaunchAttempt("attempt")
+	task := waitTaskState(t, s, store.AwaitingReview)
+	results := task.Attempt.CheckResults()
+	if len(results) != 1 || results[0].State != store.CheckFailed || !results[0].Truncated {
+		t.Fatalf("results = %+v, want a failed check marked truncated", results)
+	}
+}
+
+// pipeEnd stands for a check's pipe whose reader returns once the pipe is closed.
+type pipeEnd struct {
+	once     sync.Once
+	readDone chan struct{}
+	closed   atomic.Bool
+}
+
+func (p *pipeEnd) Close() error {
+	p.closed.Store(true)
+	p.once.Do(func() { close(p.readDone) })
+	return nil
+}
+
+func TestAnOutputReadToItsEndAsAStopArrivesIsAlwaysComplete(t *testing.T) {
+	stopped := make(chan struct{})
+	close(stopped)
+	for range 200 {
+		p := &pipeEnd{readDone: make(chan struct{})}
+		p.once.Do(func() { close(p.readDone) })
+		if !finishCheckOutput(p, p.readDone, stopped, time.Hour) {
+			t.Fatal("an output read to its end was reported cut")
+		}
+	}
+}
+
+func TestAnOutputHeldOpenAfterTheCheckEndsIsWaitedForOnlyUntilTheGraceOrAStop(t *testing.T) {
+	stopped := make(chan struct{})
+	close(stopped)
+	for _, tc := range []struct {
+		name               string
+		readerDone         bool
+		stop               chan struct{}
+		grace, least, most time.Duration
+		complete           bool
+	}{
+		{"the reader reaches the end", true, nil, time.Hour, 0, 5 * time.Second, true},
+		{"the grace passes", false, nil, 300 * time.Millisecond, 300 * time.Millisecond, 5 * time.Second, false},
+		{"a stop arrives", false, stopped, time.Hour, 0, 5 * time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &pipeEnd{readDone: make(chan struct{})}
+			if tc.readerDone {
+				p.once.Do(func() { close(p.readDone) })
+			}
+			start := time.Now()
+			complete := finishCheckOutput(p, p.readDone, tc.stop, tc.grace)
+			took := time.Since(start)
+			if complete != tc.complete || !p.closed.Load() || took < tc.least || took > tc.most {
+				t.Fatalf("complete %v, closed %v, took %v; want complete %v, closed, between %v and %v", complete, p.closed.Load(), took, tc.complete, tc.least, tc.most)
+			}
+		})
+	}
+}
+
 func TestCheckBaselineTellsExistingFailureFromNewAndRerunsWhenDefinitionChanges(t *testing.T) {
 	e, s, _, _, worktree := workspaceExecutor(t, "agent_edit")
 	e.cfg.CancelGrace = naturalExitGrace
@@ -746,6 +887,8 @@ func TestALinkedCheckDirectoryRefusesTheCheckSaysSoOnceAndKeepsItsLeaseUntilTheL
 			t.Fatalf("lease %s refused with %q, %v", l.RunID, reason, ok)
 		}
 	}
+	// The attempt notifies the hub after its task awaits review.
+	settled(t, e)
 	notifications := &notificationCounter{}
 	e.cfg.Hub = notifications
 	e.sweepCheckWorktrees(context.Background(), "p")

@@ -1791,6 +1791,8 @@ count as a known zero or be left out of totals.
   (M3.3's walk); a link or reparse point on its path refuses the check. The timeout is at most
   30 minutes and the output at most 16 MiB per check, with at most 16 checks per task; output
   beyond the cap is read and discarded, the log marked truncated, and the check keeps running.
+  A check's output left in its pipe when it ends is still read, for at most the grace and only
+  until a stop; a log either of them cuts short is marked truncated too.
   Checks run in a fresh detached worktree at the tested commit, as the baseline does; the check worktree's path is built from ids and its admin directory recorded at creation, so M4.3's removal applies to it, every directory on the way included (item 8 there); after each check its worktree's tracked files must still match that commit, and a check that changes them does not bind it. Later checks are unaffected.
   Ada commits the agent's result as its own commit ("Agent changes", Ada's author) on
   `ada/<task>` before any check runs, so a check result and a review each bind a commit and not

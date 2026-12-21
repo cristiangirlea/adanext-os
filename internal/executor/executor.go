@@ -71,6 +71,8 @@ type Executor struct {
 	beforeRemove      func(hash string)               // Test seam between discard's reference check and its removal.
 	beforeCheck       func(attemptID string)          // Test seam between preparing the workspace and checking it before the engine starts.
 	beforeAnswer      func()                          // Test seam between the start write and the read of its answer.
+	beforeCheckRead   func()                          // Test seam before the first read of a check's output.
+	afterCheckEnd     func()                          // Test seam once a check has exited, timed out or been stopped.
 	experienceArgs    []string
 	experienceTimeout time.Duration
 	versionArgs       []string // The CLIs' version command; tests run a helper instead.
