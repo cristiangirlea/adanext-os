@@ -10,7 +10,7 @@ are in `docs/backlog.md`.
 | M1 Execution protocol | implemented | Harness issue #49 (closed): #50 to #53, `main` at `8dd2659` | Windows CI leg on Harness `main`, then verified |
 | M2 Durable coordinator | implemented | M2.1 to M2.4c merged, the last as #76 (`4ef4e5c`, 2026-10-16); follow-ups #82, #88, #94, #96, #101, #103, #107 and #111 (the last 2026-10-25); M2.1 verified | The open follow-up issues from the M2 reviews |
 | M3 Project workspaces | implemented | Slices in `docs/backlog.md` (#78); M3.1 #81, M3.2 #85, M3.3 #97, M3.4 #100; content several owners stored is read through each attempt that stored it, migration 0013 (#89, 2026-11-21) | #83: online-only metadata is read through the cloud filter (tests, 2026-12-04) |
-| M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's Ubuntu demonstration (#124, open; owner action 13); Windows recorded 2026-12-01. The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
+| M4 First local workflow | in progress | Slices in `docs/backlog.md` (#109, #117); M4.1 (#112) verified: #113, live runs in #116; M4.2 (#114, #108) #115; M4.3 (#118) #122, M4.4a (#119) #121, M4.4b (#120) #123 and M4.5's opt-in demonstration (#124) #125, into `main` with #126 (`b36259f`); M4.6 (#130) #132; the experience card (#128) #129; check worktree removal through a linked parent refused, #134 (`aa72d93`, 2026-11-18); adad's children start without a console window on Windows, so a closed console no longer ends a git call (#145, 2026-11-20); the desktop waits for adad's launcher, so a cold Windows PowerShell broker no longer outlasts it (#138, 2026-11-21); M4.7 usage per attempt (#235) #243, verified on `main` at `aa6b87a` (2026-12-20); M4.2 to M4.4b and M4.6 implemented, none of them verified | M4.5's Ubuntu demonstration (#124, open; owner action 13); Windows recorded 2026-12-01. The Windows CI job on `main` passes again at `763a797` (#127: #137 and #139, 2026-11-18). M4 stays in progress until the demonstrations are recorded |
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
 | M4c Editor integration | verified | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 (#195), M4c.2 (#199), M4c.3 (#201), M4c.4 (#204) and M4c.5 (#206) merged, the last as #207; verified on `main` at `1d279e8` (2026-12-07), both CI jobs green once #211 fixed the Windows job, evidence below | M4e, the JetBrains plugin |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
@@ -31,7 +31,8 @@ Changing tabs closes the preview. If the Checks tab and the latest task read dis
 the preview withholds its summary. Opening Checks reads results again and can show newer data.
 Reopen Recent work to refresh after an external branch change.
 
-The task API supplies no earlier attempts or check completion times here. There is no search
+The preview reads no earlier attempts (the task API lists them since M4.7), and the API supplies
+no check completion times. There is no search
 across tasks, saved summary, global run history, model, Ada Markdown integration or continuation
 in this slice. Free-text support checks remain open under #131.
 
@@ -784,7 +785,7 @@ and host scenarios. This covers M4c.1 to M4c.5 as their evidence sections above 
 
 ### M4.7 task usage and attempt history (2026-12-19, #235)
 
-Implemented, not yet verified on CI. First built on 2026-11-23 against `a0ce354` and kept
+Verified on `main` at `aa6b87a` (2026-12-20). First built on 2026-11-23 against `a0ce354` and kept
 uncommitted; brought onto `main` at `fcb4773` for #235, its migration renumbered to 0018 after
 0014 to 0017 shipped (decisions log, 2026-12-19, M4.7).
 
@@ -836,7 +837,13 @@ count as a known zero or be left out of totals.
   where Maven Central refused a download (HTTP 429).
 - After `84fa0be` a second review led to the fixes for one-sided results and the held history.
   With them, on Windows: the store package, the usage and history tests of api and executor, the
-  ui typecheck and its 436 tests passed. The full check at the merged head is in #243.
+  ui typecheck and its 436 tests passed.
+- Merged as #243 (`aa6b87a`, the same tree as its head `e025dd6`). The pull request's Linux job
+  passed. A windows-latest run of that tree had hit the executor package's 10-minute timeout under
+  `-race`, with no failed test. `main`'s run 50625047260 then passed `bash scripts/check.sh` on
+  ubuntu-latest and windows-latest.
+- Not exercised: usage figures from a live Claude or Codex run. The tests use the fake engine and
+  hand-written results.
 - `bash scripts/check.sh` on Windows at `537956e` with `GOFLAGS=-p=2`, the machine near its
   memory commit limit: vet, tidy, build, and the store, `cmd/adad`, artifact, engine, ipc and
   nowindow tests passed; api, executor and source (unchanged here) hit the 10-minute package
