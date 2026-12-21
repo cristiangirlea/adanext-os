@@ -91,6 +91,12 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
 - A check that ends or times out quickly keeps the output it printed: Ada reads what is left in
   its pipe before closing it, for at most the grace period and only until a stop. A log cut short
   that way is marked incomplete, and the check view's note says so (#249).
+- When the JetBrains plugin cannot connect to `adad`, it keeps the message in the tooltip and
+  logs the exception and its causes in `idea.log`. If an IDE test times out waiting for a status,
+  it reports the expected status and the widget's tooltip when safe to display (#253).
+- If SQLite cannot take the write lock in time to create a task or refresh the session first,
+  `POST /v1/tasks` returns `503 busy` with `Retry-After`. Retry with the same request body and
+  `Idempotency-Key` to avoid creating a second task (#254).
 
 ## [0.1.0] - 2026-12-01
 
