@@ -51,9 +51,11 @@ class AdaToolWindowFactory : ToolWindowFactory, DumbAware {
 @Service(Service.Level.PROJECT)
 class AdaPanels(private val project: Project) {
     @Volatile private var probed: AdaPanel? = null
+    // How far ahead of the real clock the panels' folder choices are read; 0 outside the IDE tests.
+    @Volatile private var clockAhead = 0L
 
     internal fun open(toolWindow: ToolWindow, probe: String?) {
-        val panel = AdaPanel(project, probe)
+        val panel = AdaPanel(project, probe) { System.currentTimeMillis() + clockAhead }
         val content = ContentFactory.getInstance().createContent(panel.component, null, false)
         content.isCloseable = false
         content.setDisposer(panel)
@@ -73,6 +75,12 @@ class AdaPanels(private val project: Project) {
 
     fun closeForTest() = onEdt {
         checkNotNull(ToolWindowManager.getInstance(project).getToolWindow(TOOL_WINDOW_ID)).contentManager.removeAllContents(true)
+    }
+
+    // Ages every folder chosen in this project's panels by [millis].
+    fun ageFoldersForTest(millis: Long) {
+        requireTestMode()
+        clockAhead += millis
     }
 
     // Later, not now: closing the project disposes this service.
@@ -115,7 +123,7 @@ internal fun panelView(disposed: Boolean, status: ConnectionStatus?, tooltip: ()
     else -> PanelView.Page
 }
 
-internal class AdaPanel(private val project: Project, private val probe: String?) : Disposable.Parent {
+internal class AdaPanel(private val project: Project, private val probe: String?, private val now: () -> Long) : Disposable.Parent {
     val component = JPanel(BorderLayout())
     @Volatile private var disposed = false
     private var browser: PanelBrowser? = null
@@ -146,13 +154,19 @@ internal class AdaPanel(private val project: Project, private val probe: String?
                 put("message", message)
             }.toString())
         }
-        val dispatcher = Dispatcher(AdaClient(endpoint(coordinatorLocation(System.getenv()))))
+        val tasks = project.service<AdaTasks>()
+        val dispatcher = Dispatcher(
+            AdaClient(endpoint(coordinatorLocation(System.getenv()))),
+            chooseFolder = { _, _ -> tasks.chooseFolder() },
+            now = now,
+        )
         val session = PanelSession(
             calls = object : PanelCalls {
                 override fun handle(method: JsonElement?, args: JsonElement?) = dispatcher.handle(caller, method, args)
                 override fun drop() = dispatcher.drop(caller.id)
                 override fun close() = dispatcher.close()
             },
+            tasks = tasks,
             trusted = { TrustedProjects.isProjectTrusted(project) },
             post = { opened.post(it.toString()) },
             streams = AppExecutorUtil.createBoundedApplicationPoolExecutor("Ada panel streams", 1),

@@ -10,5 +10,17 @@
     <toolWindow id="Ada" anchor="right" icon="/icons/ada.svg" factoryClass="si.adanext.plugin.AdaToolWindowFactory"/>
     <applicationConfigurable id="si.adanext.coordinator" displayName="Ada"
                              instance="si.adanext.plugin.CoordinatorConfigurable"/>
+    <notificationGroup id="Ada" displayType="BALLOON"/>
   </extensions>
+  <actions>
+    <group id="si.adanext.actions" text="Ada" popup="true">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <action id="si.adanext.startTask" class="si.adanext.plugin.StartTaskAction" text="Start a Task…"
+              description="Start a ready task in Ada"/>
+      <action id="si.adanext.cancelTask" class="si.adanext.plugin.CancelTaskAction" text="Cancel a Task…"
+              description="Cancel a task that runs or waits to start"/>
+      <action id="si.adanext.followTask" class="si.adanext.plugin.FollowTaskAction" text="Follow a Task…"
+              description="Show a task's state in the status bar"/>
+    </group>
+  </actions>
 </idea-plugin>

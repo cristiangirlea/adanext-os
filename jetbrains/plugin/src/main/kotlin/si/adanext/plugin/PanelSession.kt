@@ -17,9 +17,21 @@ internal interface PanelCalls {
     fun close()
 }
 
+// The status bar's task, as a panel feeds it.
+internal interface PanelTasks {
+    fun follow(taskId: String)
+    fun refresh()
+}
+
 private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
 private val pageName = Regex("[A-Za-z0-9-]{1,64}")
 private val restrictedMethods = setOf("start", "refine", "chooseFolder", "inspectFolder", "importFolder", "snapshot")
+
+private val taskIds = Regex("[A-Za-z0-9_-]{1,128}")
+// The status bar follows a task the page starts, refines or cancels, and reads it again after the
+// page's other writes, which add no event to its attempt's stream.
+private val followedMethods = setOf("start", "refine", "cancel")
+private val writes = setOf("ready", "accept", "decide", "addFinding")
 
 private fun JsonElement?.text() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
@@ -44,6 +56,7 @@ private fun refusal(code: String, message: String) = buildJsonObject {
  */
 internal class PanelSession(
     private val calls: PanelCalls,
+    private val tasks: PanelTasks,
     private val trusted: () -> Boolean,
     private val post: (JsonObject) -> Unit,
     private val streams: Executor,
@@ -70,6 +83,7 @@ internal class PanelSession(
                 }
                 streams.execute { calls.drop() }
             }
+            "opened" -> message["taskId"].text()?.takeIf { taskIds.matches(it) }?.let { tasks.follow(it) }
             "call" -> {
                 val id = (message["id"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull ?: return
                 if (id !in 1..MAX_SAFE_INTEGER) return
@@ -96,6 +110,11 @@ internal class PanelSession(
         } catch (_: Throwable) {
             // Settle the page's call without the exception's details.
             refusal("internal", "Ada could not process the panel call")
+        }
+        // An accepted write counts even when its page is gone.
+        if (result.accepted) {
+            val task = (args as? JsonArray)?.firstOrNull().text()
+            if (name in followedMethods && task != null) tasks.follow(task) else if (name in writes) tasks.refresh()
         }
         val delivered = synchronized(lock) {
             if (closed || asked != page) false

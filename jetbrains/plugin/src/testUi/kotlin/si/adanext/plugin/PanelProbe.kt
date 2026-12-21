@@ -49,6 +49,8 @@ internal val probeSource = """(function () {
       Promise.all([document.fonts.load('16px "Source Sans 3"'), document.fonts.load('16px "JetBrains Mono"')]).then(function (faces) {
         answer(d, { theme: document.documentElement.getAttribute("data-theme"), rendered: document.querySelector(".ada") !== null, fonts: [faces[0].length, faces[1].length], violations: violations.slice(), secure: isSecureContext, html: document.documentElement.outerHTML + JSON.stringify(localStorage) + JSON.stringify(sessionStorage) + document.cookie });
       }, function (error) { answer(d, { error: String(error) }); });
+    } else if (d.type === "probe-opened") {
+      post({ type: "opened", taskId: d.task });
     } else if (d.type === "probe-late") {
       // Asked by a page that is gone before the answers: the first id is the next page's first too.
       post({ type: "call", id: 1000000001, method: "getTask", args: [d.task] });

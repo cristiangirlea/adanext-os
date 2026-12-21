@@ -30,9 +30,14 @@ class PanelSessionTest {
 
     private val queue = Queue()
     private val closer = Queue()
+    private val told = mutableListOf<String>()
+    private val tasks = object : PanelTasks {
+        override fun follow(taskId: String) { told += "follow $taskId" }
+        override fun refresh() { told += "refresh" }
+    }
     private val posted = mutableListOf<String>()
     private fun session(calls: PanelCalls, trusted: () -> Boolean = { true }) =
-        PanelSession(calls, trusted, { posted += it.toString() }, queue, queue, closer)
+        PanelSession(calls, tasks, trusted, { posted += it.toString() }, queue, queue, closer)
 
     @Test
     fun `a call is answered under its own id`() {
@@ -131,6 +136,26 @@ class PanelSessionTest {
         queue.runAll()
         assertEquals(listOf("drop"), inFlight.log)
         assertTrue(posted.isEmpty())
+    }
+
+    @Test
+    fun `the status bar's task follows what the page opens and what adad accepts`() {
+        var ok = true
+        val session = session(Calls { if (ok) """{"ok":true,"value":null}""" else """{"ok":false,"error":{"code":"x","status":409,"message":"no"}}""" })
+        fun call(method: String) {
+            session.receive("""{"type":"call","id":1,"method":"$method","args":["t1",1]}""")
+            queue.runAll()
+        }
+        session.receive("""{"type":"opened","taskId":"t9"}""")
+        for (bad in listOf("\"../t\"", "7", "\"\"")) session.receive("""{"type":"opened","taskId":$bad}""")
+        assertEquals(listOf("follow t9"), told)
+        told.clear()
+        for (method in listOf("start", "refine", "cancel", "ready", "accept", "decide", "addFinding", "getTask", "createTask")) call(method)
+        assertEquals(List(3) { "follow t1" } + List(4) { "refresh" }, told)
+        told.clear()
+        ok = false
+        for (method in listOf("start", "ready")) call(method)
+        assertTrue(told.isEmpty())
     }
 
     @Test
