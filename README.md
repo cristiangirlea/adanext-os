@@ -18,10 +18,16 @@ before accepting a revision.
 
 ## Start the desktop
 
-You need Git, Go 1.26.4, Node 22.16.0, and the `claude` or `codex` CLI installed and signed in
-with your own plan. Run the commands below from the repository root in Git Bash on Windows 11,
-where they have been run as written. On Ubuntu 24.04 the same steps apply in Bash in a desktop
-session, but the start there has not been demonstrated yet (#124).
+You need Git 2.45.1 or later, Go 1.26.4, Node 22.16.0, and the `claude` or `codex` CLI installed
+and signed in with your own plan. Run the commands below from the repository root in Git Bash on
+Windows 11, where they have been run as written. On Ubuntu 24.04 the same steps apply in Bash in a
+desktop session. The build steps have been run on 24.04 under WSL, but the desktop has not been
+demonstrated on Ubuntu yet (#124).
+
+Ubuntu 24.04's own Git reports 2.43.0, which Ada refuses: the desktop starts, but it cannot import
+a repository. Install a newer one first, for example from the
+[Git stable releases archive](https://launchpad.net/~git-core/+archive/ubuntu/ppa). `adad` checks
+Git when it starts, so after an upgrade stop a running one (see below) and start the desktop again.
 
 Ada runs the Harness engine at the revision pinned in [`engine/engine.json`](engine/engine.json).
 The build script takes a clean Harness checkout at that revision, builds `hrn` into `.engine/`, and
