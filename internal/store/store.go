@@ -31,6 +31,7 @@ var (
 	ErrInvalidTransition   = errors.New("invalid task transition")
 	ErrNotFound            = errors.New("record not found")
 	ErrIdempotencyConflict = errors.New("idempotency key has a different request hash")
+	ErrWriterBusy          = errors.New("could not acquire the writer lock")
 	ErrEventSequence       = errors.New("event sequence is not the next sequence")
 )
 
@@ -383,12 +384,14 @@ type Scope struct {
 // bytes without running fn, provided the user is still authorized. The callback must be
 // short and have no effect outside the transaction. Use only tx for database
 // work, including transitions and events; do not call Store mutation methods.
-// A callback error rolls back both writes and the key.
+// ErrWriterBusy means BEGIN IMMEDIATE could not get the writer lock. Neither
+// the callback nor the idempotency lookup ran. A callback error rolls back
+// both writes and the key.
 func (s *Store) Do(ctx context.Context, userID, key, requestHash string, scope *Scope, fn func(*Tx) ([]byte, error)) ([]byte, error) {
 	if key == "" || requestHash == "" {
 		return nil, errors.New("idempotency key and request hash must be nonempty")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginWrite(ctx)
 	if err != nil {
 		return nil, err
 	}

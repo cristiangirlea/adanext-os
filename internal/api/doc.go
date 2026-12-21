@@ -2,6 +2,12 @@
 //
 // API notes, kept with the behaviour they describe (issue #46):
 //
+// Task creation. If SQLite cannot acquire the writer lock before the
+// session refresh or create transaction begins, POST /v1/tasks returns
+// 503 busy and Retry-After.
+// Retry with the same body and Idempotency-Key. A concurrent request may
+// already have created the task, in which case the retry replays its response.
+//
 // Oversize stored events. An event is stored only after the executor has
 // bounded its encoded form to eventBytes, so page never meets a larger row and
 // no such row exists in any shipped database. Should a database from before

@@ -122,11 +122,24 @@ func validArtifactHash(hash string) bool {
 	return true
 }
 
+// All file-backed connections use BEGIN IMMEDIATE. Classify only failure to
+// take the writer lock, never an error from a callback or a commit.
+func (s *Store) beginWrite(ctx context.Context) (*sql.Tx, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil && isBusy(err) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("%w: %w", ErrWriterBusy, err)
+	}
+	return tx, err
+}
+
 func (s *Store) write(ctx context.Context, userID string, fn func(*Tx) error) error {
 	if s.beforeWrite != nil {
 		s.beforeWrite()
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginWrite(ctx)
 	if err != nil {
 		return err
 	}

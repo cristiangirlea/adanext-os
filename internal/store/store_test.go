@@ -158,6 +158,69 @@ func TestPragmaReadBackRefusesEveryMismatchOrReadFailure(t *testing.T) {
 	}
 }
 
+func TestCancelWhileWaitingForTheWriterLeavesTheKeyFree(t *testing.T) {
+	s := openTestStore(t)
+	seed(t, s)
+	holder, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Rollback()
+	// Warm the second connection before waiting for its BEGIN IMMEDIATE.
+	if err := s.db.PingContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	var called atomic.Bool
+	go func() {
+		_, err := s.Do(wait, "u", "waiting", "hash", nil, func(*Tx) ([]byte, error) {
+			called.Store(true)
+			return nil, nil
+		})
+		done <- err
+	}()
+	for s.db.Stats().InUse != 2 {
+		select {
+		case err := <-done:
+			t.Fatalf("writer did not wait: %v", err)
+		case <-wait.Done():
+			t.Fatal("second connection was never acquired")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) || errors.Is(err, ErrWriterBusy) || called.Load() {
+		t.Fatalf("canceled writer: %v, callback ran: %t", err, called.Load())
+	}
+	if err := holder.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	response, err := s.Do(ctx, "u", "waiting", "hash", nil, func(*Tx) ([]byte, error) { return []byte("created"), nil })
+	if err != nil || string(response) != "created" {
+		t.Fatalf("retry: %s, %v", response, err)
+	}
+}
+
+func TestCanceledAndFailedWritesAreNotWriterContention(t *testing.T) {
+	s := openTestStore(t)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err := s.Do(canceled, "u", "key", "hash", nil, func(*Tx) ([]byte, error) {
+		t.Fatal("canceled write reached the callback")
+		return nil, nil
+	})
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrWriterBusy) {
+		t.Fatalf("canceled write: %v", err)
+	}
+	failure := errors.New("database is locked")
+	_, err = s.Do(ctx, "u", "key", "hash", nil, func(*Tx) ([]byte, error) { return nil, failure })
+	if !errors.Is(err, failure) || errors.Is(err, ErrWriterBusy) {
+		t.Fatalf("callback failure: %v", err)
+	}
+}
+
 func TestConcurrentOpenersApplyTheInitialMigrationOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.sqlite")
 	start := make(chan struct{})
