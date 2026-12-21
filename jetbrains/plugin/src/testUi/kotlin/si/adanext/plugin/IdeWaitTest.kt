@@ -10,6 +10,51 @@ import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 
 class IdeWaitTest {
+    @Test
+    fun `a status timeout identifies the awaited status and the widget's tooltip`() {
+        val failure = assertThrows(AssertionError::class.java) {
+            waitFor().until(IdeStage.STARTING, 2, System.nanoTime(), tooltip = { "endpoint handshake timed out" }) { 0 }
+        }
+        assertEquals("Ada IDE stage=STARTING outcome=timeout request=0 observed=0 expected=2 launcher=false released=false tooltip=endpoint handshake timed out", failure.message)
+    }
+
+    @Test
+    fun `the CI filter forwards a known timeout without accepting free text`() {
+        val failure = assertThrows(AssertionError::class.java) {
+            waitFor().until(IdeStage.STARTING, 2, System.nanoTime(), tooltip = { RequestTimeout().message!! }) { 0 }
+        }
+        val prefix = "Ada IDE stage=STARTING outcome=timeout request=0 observed=0 expected=2 launcher=false released=false tooltip="
+        assertEquals(prefix + "adad did not answer in time", failure.message)
+        val allowed = Regex(System.getProperty("adanext.ideDiagnosticPattern"))
+        assertEquals(true, allowed.matches(failure.message!!))
+        assertEquals(false, allowed.matches(prefix + "cannot open $dir"))
+        assertEquals(false, allowed.matches(prefix + "Starting adad\nprivate details"))
+    }
+
+    @Test
+    fun `tooltip lookup preserves interruption and cancellation`() {
+        for (error in listOf(InterruptedException(), java.util.concurrent.CancellationException())) {
+            assertThrows(error.javaClass) {
+                waitFor().until(IdeStage.STARTING, deadline = System.nanoTime(), tooltip = { throw error }) { 0 }
+            }
+        }
+    }
+
+    @Test
+    fun `a failed or private tooltip cannot hide the timeout or expose a path`() {
+        fun message(tooltip: () -> String) = assertThrows(AssertionError::class.java) {
+            waitFor().until(IdeStage.CONNECTED, deadline = System.nanoTime(), tooltip = tooltip) { 0 }
+        }.message
+        val prefix = "Ada IDE stage=CONNECTED outcome=timeout request=0 observed=0 expected=1 launcher=false released=false tooltip="
+        assertEquals(prefix + "redacted", message { "cannot open $dir" })
+        assertEquals(prefix + "unavailable", message { error("no driver") })
+        assertEquals(prefix + "unavailable", message { throw AssertionError("no service") })
+        assertEquals(prefix + "Starting adad", message { "Starting adad" })
+        var reads = 0
+        waitFor().until(IdeStage.CONNECTED, tooltip = { reads++; "Connected to adad" }) { 1 }
+        assertEquals(0, reads)
+    }
+
     @TempDir
     lateinit var dir: Path
 

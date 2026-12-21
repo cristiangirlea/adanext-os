@@ -2,6 +2,7 @@ package si.adanext.plugin
 
 import com.intellij.openapi.components.RoamingType
 import com.intellij.openapi.components.State
+import com.intellij.openapi.diagnostic.DefaultLogger
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.platform.runtime.product.ProductMode
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -14,6 +15,32 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class DiscoveryTest {
+    @Test
+    fun `a failed connection warns once with its cause and keeps its tooltip until a successful retry`() {
+        val cause = java.io.IOException("no answer")
+        val failure = IllegalStateException("coordinator unavailable", cause)
+        val warnings = mutableListOf<Throwable?>()
+        val log = object : DefaultLogger("test") {
+            override fun warn(message: String, t: Throwable?) {
+                warnings += t
+            }
+        }
+        var online = false
+        val connector = Connector(
+            { it.run() }, { ProductMode.MONOLITH },
+            probe = { if (!online) throw failure else true },
+            binary = { null }, start = {}, refresh = {}, logger = log,
+        )
+        assertEquals(ConnectionStatus.FAILED, connector.connect().join())
+        assertEquals(failure.message, connector.tooltip())
+        assertEquals(listOf(failure), warnings)
+        assertEquals(cause, warnings.single()?.cause)
+        online = true
+        assertEquals(ConnectionStatus.CONNECTED, connector.connect().join())
+        assertEquals(ConnectionStatus.CONNECTED.tooltip, connector.tooltip())
+        assertEquals(1, warnings.size)
+    }
+
     @Test
     fun `only absolute paths count and an invalid setting shadows the environment`() {
         for (path in listOf("adad", "C:adad.exe", "\\adad.exe", "\\\\host\\share\\adad.exe", "\\\\?\\C:\\adad.exe")) {
@@ -42,9 +69,25 @@ class DiscoveryTest {
     }
 
     @Test
+    fun `interruption restores the flag and cancellation escapes without a warning`() {
+        val interruption = InterruptedException()
+        val reported = mutableListOf<Throwable>()
+        try {
+            assertEquals(ConnectionStatus.FAILED, connectionResult({ reported += it }) { throw interruption })
+            assertEquals(true, Thread.currentThread().isInterrupted)
+        } finally {
+            Thread.interrupted()
+        }
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            connectionResult({ reported += it }) { throw java.util.concurrent.CancellationException() }
+        }
+        assertEquals(listOf(interruption), reported)
+    }
+
+    @Test
     fun `linkage failures report failed and cancellation propagates`() {
         var failure: String? = null
-        val status = connectionResult({ failure = it }) { throw LinkageError("mode unavailable") }
+        val status = connectionResult({ failure = it.message }) { throw LinkageError("mode unavailable") }
         assertEquals(ConnectionStatus.FAILED, status)
         assertEquals("mode unavailable", failure)
         assertThrows(ProcessCanceledException::class.java) {
