@@ -436,6 +436,7 @@ func TestADecisionIsSeenAndAnsweredInTheActorsSessionAndInvisibleInAnotherUsers(
 }
 
 func TestThroughAnHTTPSSessionTheOwnerAccountRunsATaskAndAnotherUserIsRefusedEach(t *testing.T) {
+	t.Parallel()
 	runner := &recordingRunner{}
 	g, err := source.Resolve(context.Background(), canonicalTemp(t))
 	if err != nil {
@@ -757,6 +758,7 @@ func TestACaptureOnEachChannelIsSerialised(t *testing.T) {
 }
 
 func TestAFailedSnapshotOverHTTPSCarriesItsBlockersWithoutHostPaths(t *testing.T) {
+	t.Parallel()
 	g, err := source.Resolve(context.Background(), canonicalTemp(t))
 	if err != nil {
 		t.Fatal(err)

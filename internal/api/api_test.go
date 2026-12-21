@@ -55,24 +55,13 @@ func addCoOwner(t *testing.T, s *store.Store, project string) {
 	}
 }
 
-func newFixture(t *testing.T, execution ...Execution) *fixture {
-	t.Helper()
-	ctx := context.Background()
-	dir, err := os.MkdirTemp("", "ada")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	s, err := store.Open(ctx, filepath.Join(dir, "store.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
+// twoOwners is alice, who owns project a, and bob, who owns project b.
+var twoOwners = seededStore{seed: func(ctx context.Context, s *store.Store) error {
 	if err := s.CreateUser(ctx, "alice", "Alice"); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	if err := s.CreateUser(ctx, "bob", "Bob"); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	for _, p := range []string{"a", "b"} {
 		_, err := s.Do(ctx, "alice", "project-"+p, p, nil, func(tx *store.Tx) ([]byte, error) {
@@ -80,15 +69,23 @@ func newFixture(t *testing.T, execution ...Execution) *fixture {
 			return []byte("ok"), err
 		})
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
 	}
 	if err := s.AddMember(ctx, "a", "alice", "owner"); err != nil {
+		return err
+	}
+	return s.AddMember(ctx, "b", "bob", "owner")
+}}
+
+func newFixture(t *testing.T, execution ...Execution) *fixture {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "ada")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddMember(ctx, "b", "bob", "owner"); err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	s := twoOwners.open(t, filepath.Join(dir, "store.db"))
 	id, err := newID()
 	if err != nil {
 		t.Fatal(err)
@@ -203,6 +200,7 @@ func holdTaskWriter(t *testing.T, s *store.Store) func() {
 }
 
 func TestCreateThatOutwaitsTheWriteLockIsRetryableWithItsKey(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	release := holdTaskWriter(t, f.s)
 	defer release()
@@ -262,6 +260,7 @@ func TestOnlyTaskCreationReportsTheWriterLockAsBusy(t *testing.T) {
 }
 
 func TestTaskCreationCanRetryWhenTheSessionRefreshNeedsTheWriter(t *testing.T) {
+	t.Parallel()
 	f := newNetFixture(t)
 	owner := f.mustEnroll(t, f.newCode(t, "local"), newSoftKey(t))
 	f.clock.Advance(sessionTouch)

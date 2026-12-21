@@ -16,6 +16,7 @@ import (
 )
 
 func TestChooserLimitsEachAccountToItsGrantedDirectories(t *testing.T) {
+	t.Parallel()
 	git, err := source.Resolve(context.Background(), canonicalTemp(t))
 	if err != nil {
 		t.Fatal(err)
@@ -246,6 +247,7 @@ func (f swappingChooserInspector) InspectInRoot(ctx context.Context, path, root 
 }
 
 func TestChooserProjectKeepsRootBoundary(t *testing.T) {
+	t.Parallel()
 	root := newRepo(t)
 	git, err := source.Resolve(t.Context(), root)
 	if err != nil {

@@ -30,6 +30,14 @@ import (
 // own system and global config left out.
 func runGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
+	out, err := gitOutput(dir, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func gitOutput(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-c", "init.defaultBranch=main"}, args...)...)
 	cmd.Dir = dir
 	for _, kv := range os.Environ() {
@@ -41,9 +49,9 @@ func runGit(t *testing.T, dir string, args ...string) string {
 		"GIT_AUTHOR_NAME=Ada Test", "GIT_AUTHOR_EMAIL=ada@example.com", "GIT_COMMITTER_NAME=Ada Test", "GIT_COMMITTER_EMAIL=ada@example.com")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		return "", fmt.Errorf("git %s: %w\n%s", strings.Join(args, " "), err, out)
 	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(string(out)), nil
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -70,17 +78,9 @@ func canonicalTemp(t *testing.T) string {
 func newRepo(t *testing.T) string {
 	t.Helper()
 	dir := canonicalTemp(t)
-	runGit(t, dir, "init", "-q")
-	writeFile(t, filepath.Join(dir, "a.txt"), "one\n")
-	writeFile(t, filepath.Join(dir, ".gitignore"), "build/\n")
-	runGit(t, dir, "add", "-A")
-	runGit(t, dir, "commit", "-q", "-m", "first")
-	writeFile(t, filepath.Join(dir, "a.txt"), "one\nstaged\n")
-	runGit(t, dir, "add", "a.txt")
-	writeFile(t, filepath.Join(dir, "a.txt"), "one\nstaged\nunstaged\n")
-	writeFile(t, filepath.Join(dir, "notes", "n.bin"), "\x00\x01note\r\n")
-	writeFile(t, filepath.Join(dir, ".env"), "TOKEN=x\n")
-	writeFile(t, filepath.Join(dir, "build", "out.bin"), "built\n")
+	if err := os.CopyFS(dir, repoTemplate(t)); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }
 
@@ -239,6 +239,7 @@ func (p *projectsFixture) importRepo(t *testing.T, user, key, dir string) projec
 }
 
 func TestImportCreatesTheProjectWithItsCreatorAsOwnerAndReplaysByKey(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	dir := newRepo(t)
 	before := treeSums(t, dir)
@@ -284,6 +285,7 @@ func TestImportCreatesTheProjectWithItsCreatorAsOwnerAndReplaysByKey(t *testing.
 }
 
 func TestImportRefusesARepositoryWithBlockersAndCreatesNothing(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	merging := newRepo(t)
 	writeFile(t, filepath.Join(merging, ".git", "MERGE_HEAD"), runGit(t, merging, "rev-parse", "HEAD")+"\n")
@@ -303,6 +305,7 @@ func TestImportRefusesARepositoryWithBlockersAndCreatesNothing(t *testing.T) {
 }
 
 func TestImportRefusesABadRequestBeforeInspecting(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	for i, body := range []string{`{"path":"relative"}`, `{}`, `{"path":"\\\\host\\share\\repo"}`, `{"path":"/x","extra":1}`, `{"path":"/x","name":"a\u0000b"}`, `{"path":"/x","name":"` + strings.Repeat("n", 201) + `"}`, `not json`} {
 		if status, data := p.call(t, "alice", "POST", "/v1/projects", fmt.Sprintf("bad-%d", i), body); status != 400 {
@@ -315,6 +318,7 @@ func TestImportRefusesABadRequestBeforeInspecting(t *testing.T) {
 }
 
 func TestASecondImportNamesTheFirstProjectAndItsTasksToAMemberOnly(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	dir := newRepo(t)
 	first := p.importRepo(t, "alice", "import-1", dir)
@@ -384,6 +388,7 @@ func (p *projectsFixture) content(t *testing.T, hash string) []byte {
 }
 
 func TestSnapshotStoresItsPatchesAndSelectedFilesForMembers(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	dir := newRepo(t)
 	project := p.importRepo(t, "alice", "import-1", dir)
@@ -447,6 +452,7 @@ func TestSnapshotStoresItsPatchesAndSelectedFilesForMembers(t *testing.T) {
 }
 
 func TestASnapshotThatDeclinesTheChangesStoresNoPatchesButKeepsTheChosenFiles(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	dir := newRepo(t)
 	project := p.importRepo(t, "alice", "import-1", dir)
@@ -473,6 +479,7 @@ func TestASnapshotThatDeclinesTheChangesStoresNoPatchesButKeepsTheChosenFiles(t 
 }
 
 func TestADeclinedSnapshotReportsAProviderFileStagedForDeletionThatItsWorktreeStillHolds(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	dir := canonicalTemp(t)
 	runGit(t, dir, "init", "-q")
@@ -507,6 +514,7 @@ func TestADeclinedSnapshotReportsAProviderFileStagedForDeletionThatItsWorktreeSt
 }
 
 func TestSnapshotRefusesBadSelectionsWithTheirCodeAndStoresNothing(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	dir := newRepo(t)
 	project := p.importRepo(t, "alice", "import-1", dir)
@@ -593,6 +601,7 @@ func (c hookedCapturer) Capture(ctx context.Context, path string, sel source.Sel
 }
 
 func TestAFailedSnapshotRemovesTheBlobsOnlyItWrote(t *testing.T) {
+	t.Parallel()
 	writer := &removingWriter{}
 	capturer := &hookedCapturer{}
 	p := newProjectsFixture(t, func(e *Execution) { e.Capturer, e.Writer = capturer, writer })
@@ -627,6 +636,7 @@ func TestAFailedSnapshotRemovesTheBlobsOnlyItWrote(t *testing.T) {
 }
 
 func TestSnapshotCaptureRefusalsAnswerTheirCodeAndStoreNothing(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		err    error
 		status int
@@ -652,6 +662,7 @@ func TestSnapshotCaptureRefusalsAnswerTheirCodeAndStoreNothing(t *testing.T) {
 }
 
 func TestSnapshotNeedsAnImportedSourceAndAvailableGitAndArtifacts(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	if status, data := p.call(t, "alice", "POST", "/v1/projects/a/snapshots", "snap", map[string][]string{}); status != 409 || !strings.Contains(string(data), `"no_source"`) {
 		t.Fatalf("project without a source = %d %s", status, data)
@@ -678,6 +689,7 @@ func TestSnapshotNeedsAnImportedSourceAndAvailableGitAndArtifacts(t *testing.T) 
 }
 
 func TestSnapshotOfAnotherRepositoryAtTheSourcePathIsRefused(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	dir := newRepo(t)
 	project := p.importRepo(t, "alice", "import-1", dir)
@@ -706,6 +718,7 @@ func (c *heldCapturer) Capture(context.Context, string, source.Selection) (sourc
 }
 
 func TestASecondSnapshotWhileOneIsCapturingIsBusy(t *testing.T) {
+	t.Parallel()
 	held := &heldCapturer{entered: make(chan struct{}), release: make(chan struct{})}
 	p := newProjectsFixture(t, func(e *Execution) { e.Capturer = held })
 	project := p.importRepo(t, "alice", "import-1", newRepo(t))

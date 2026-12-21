@@ -26,6 +26,7 @@ type driftResult struct {
 }
 
 func TestDriftComparesTheOriginalWithTheNewestSnapshotForMembersAndStoresNothing(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	dir := newRepo(t)
 	project := p.importRepo(t, "alice", "import-1", dir)
@@ -83,6 +84,7 @@ func TestDriftComparesTheOriginalWithTheNewestSnapshotForMembersAndStoresNothing
 }
 
 func TestDriftNeedsGitAndASnapshotThatRecordedItsPaths(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	project := p.importRepo(t, "alice", "import-1", newRepo(t))
 	p.snapshotOf(t, "snap-1", project.ID)
@@ -113,6 +115,7 @@ func TestDriftNeedsGitAndASnapshotThatRecordedItsPaths(t *testing.T) {
 }
 
 func TestDriftOfAnotherRepositoryAtTheSourcePathIsRefused(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	dir := newRepo(t)
 	project := p.importRepo(t, "alice", "import-1", dir)
@@ -143,6 +146,7 @@ func (failingDrifter) Drift(context.Context, string, source.Baseline) (source.Dr
 }
 
 func TestADriftThatFailsAnswersAnInternalError(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t, func(e *Execution) { e.Drifter = failingDrifter{} })
 	project := p.importRepo(t, "alice", "import-1", newRepo(t))
 	p.snapshotOf(t, "snap-1", project.ID)

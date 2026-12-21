@@ -184,6 +184,7 @@ func (f *reviewFixture) do(t *testing.T, user, method, path, key, match string, 
 var refineBody = map[string]any{"backend": "codex", "mode": "auto"}
 
 func TestANonMemberGets404FromChangesAndFiles(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	for _, path := range []string{"/changes", "/files", "/files?path=link", "/files?path=main.go&at=base", "/findings"} {
 		if status, data := f.do(t, "bob", "GET", "/v1/tasks/rt"+path, "", "", nil); status != 404 {
@@ -196,6 +197,7 @@ func TestANonMemberGets404FromChangesAndFiles(t *testing.T) {
 }
 
 func TestChangesShowTheTasksOwnDiffMarkProviderFilesAndTheGenerationToAccept(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	status, data := f.do(t, "dave", "GET", "/v1/tasks/rt/changes", "", "", nil)
 	if status != 200 {
@@ -226,6 +228,7 @@ func TestChangesShowTheTasksOwnDiffMarkProviderFilesAndTheGenerationToAccept(t *
 }
 
 func TestFilesAtBaseReadThePathAtTheImportedChangesCommitAndAnyOtherAtIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	status, data := f.do(t, "dave", "GET", "/v1/tasks/rt/files?path=main.go&at=base", "", "", nil)
 	if status != 200 || decodeJSON[fileJSON](t, data).Commit != importedCommit {
@@ -246,6 +249,7 @@ func TestFilesAtBaseReadThePathAtTheImportedChangesCommitAndAnyOtherAtIsRefused(
 }
 
 func TestChangesOfATaskWithNoAgentCommitAreRefused(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.Failed, "ended_failed", "")
 	if status, data := f.do(t, "alice", "GET", "/v1/tasks/rt/changes", "", "", nil); status != 409 || !bytes.Contains(data, []byte(`"no_changes"`)) {
 		t.Fatalf("changes = %d %s", status, data)
@@ -253,6 +257,7 @@ func TestChangesOfATaskWithNoAgentCommitAreRefused(t *testing.T) {
 }
 
 func TestFindingsFromANonMemberAreRefusedAndAnyMemberRecordsThem(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	if status, data := f.do(t, "bob", "POST", "/v1/tasks/rt/findings", "f-bob", "", map[string]string{"body": "x"}); status != 404 {
 		t.Fatalf("a non-member's finding = %d %s", status, data)
@@ -270,6 +275,7 @@ func TestFindingsFromANonMemberAreRefusedAndAnyMemberRecordsThem(t *testing.T) {
 }
 
 func TestAnAcceptOrRefineByTheCreatorOrAReviewerWhoIsNeitherTheActorNorAnOwnerIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	f.setTip(reviewedCommit)
 	for _, user := range []string{"carol", "dave"} {
@@ -289,6 +295,7 @@ func TestAnAcceptOrRefineByTheCreatorOrAReviewerWhoIsNeitherTheActorNorAnOwnerIs
 }
 
 func TestAnAcceptAgainstAnOlderCommitOrGenerationIsRefusedAndTheCurrentOneAccepted(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	f.setTip(reviewedCommit)
 	for i, body := range []map[string]any{{"commit": importedCommit, "generation": 0}, {"commit": reviewedCommit, "generation": 1}} {
@@ -328,6 +335,7 @@ func TestAnAcceptAgainstAnOlderCommitOrGenerationIsRefusedAndTheCurrentOneAccept
 }
 
 func TestRefineOfAFailedOrCanceledTaskCommitsItsChangesRemovesItsWorktreeAndLaunchesTheRequestersAttempt(t *testing.T) {
+	t.Parallel()
 	for state, attemptState := range map[store.State]string{store.Failed: "ended_failed", store.Canceled: "canceled"} {
 		t.Run(string(state), func(t *testing.T) { refineEnded(t, state, attemptState) })
 	}
@@ -368,6 +376,7 @@ func refineEnded(t *testing.T, state store.State, attemptState string) {
 }
 
 func TestRefineOfAnAttemptThatAddedAProjectHookShowsItFirst(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	if _, err := f.s.Do(context.Background(), "alice", "hook", "hook", nil, func(tx *store.Tx) ([]byte, error) {
 		return []byte("ok"), tx.RecordProviderChanges(context.Background(), "ra", store.ProviderChanges{Changes: []store.ProviderChange{{Path: ".claude/settings.json", Change: "added"}}})
@@ -388,6 +397,7 @@ func TestRefineOfAnAttemptThatAddedAProjectHookShowsItFirst(t *testing.T) {
 }
 
 func TestRefineIsRefusedForARunningOrRecoveryRequiredAttempt(t *testing.T) {
+	t.Parallel()
 	for state, code := range map[string]string{"running": "attempt_active", "recovery_required": "recovery_required"} {
 		t.Run(state, func(t *testing.T) {
 			f := newReviewFixture(t, store.Failed, state, "")
@@ -402,6 +412,7 @@ func TestRefineIsRefusedForARunningOrRecoveryRequiredAttempt(t *testing.T) {
 }
 
 func TestAnAttemptWhoseRemainingChangesCannotBeCommittedGoesToRecoveryAndRefusesTheRefine(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.Failed, "ended_failed", "")
 	f.reviewer.commitFn = func() (string, error) { return "", &source.MismatchError{Reason: "the clone config differs"} }
 	if status, data := f.do(t, "erin", "POST", "/v1/tasks/rt/refine", "r", "4", refineBody); status != 409 || !bytes.Contains(data, []byte(`"recovery_required"`)) {
@@ -414,6 +425,7 @@ func TestAnAttemptWhoseRemainingChangesCannotBeCommittedGoesToRecoveryAndRefuses
 }
 
 func TestRefineIsRefusedWhileTheExecutorStillHoldsTheTasksAttempt(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.Failed, "ended_failed", "")
 	f.runner.setActive("rt", true)
 	if status, data := f.do(t, "erin", "POST", "/v1/tasks/rt/refine", "r", "4", refineBody); status != 409 || !bytes.Contains(data, []byte(`"attempt_active"`)) {
@@ -425,6 +437,7 @@ func TestRefineIsRefusedWhileTheExecutorStillHoldsTheTasksAttempt(t *testing.T) 
 }
 
 func TestAnAcceptReplaysByItsKeyAndASecondKeyIsAnInvalidTransition(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	f.setTip(reviewedCommit)
 	body := map[string]any{"commit": reviewedCommit, "generation": 0}
@@ -444,6 +457,7 @@ func TestAnAcceptReplaysByItsKeyAndASecondKeyIsAnInvalidTransition(t *testing.T)
 }
 
 func TestAFindingPastItsSizeOrTheTasksCountIsRefusedOverHTTP(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	if status, data := f.do(t, "dave", "POST", "/v1/tasks/rt/findings", "big", "", map[string]string{"body": strings.Repeat("x", store.MaxFindingBytes+1)}); status != 400 {
 		t.Fatalf("an oversized finding = %d %s", status, data)
@@ -464,6 +478,7 @@ func TestAFindingPastItsSizeOrTheTasksCountIsRefusedOverHTTP(t *testing.T) {
 }
 
 func TestTheRefineResponseListsTheFindingsItCarries(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	status, data := f.do(t, "dave", "POST", "/v1/tasks/rt/findings", "note", "", map[string]string{"body": "rename it"})
 	if status != 201 {
@@ -477,6 +492,7 @@ func TestTheRefineResponseListsTheFindingsItCarries(t *testing.T) {
 }
 
 func TestARefineInAnOlderCloneIsRefusedAndTheAttemptIsNotRecovered(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.Failed, "ended_failed", "")
 	f.reviewer.commitFn = func() (string, error) { return "", fmt.Errorf("verify: %w", source.ErrNoAttributeCopies) }
 	if status, data := f.do(t, "erin", "POST", "/v1/tasks/rt/refine", "r", "4", refineBody); status != 409 || !bytes.Contains(data, []byte(`"workspace_mismatch"`)) {
@@ -489,6 +505,7 @@ func TestARefineInAnOlderCloneIsRefusedAndTheAttemptIsNotRecovered(t *testing.T)
 }
 
 func TestARefineOfAnAwaitingReviewTaskInAnOlderCloneIsRefusedBeforeAnythingIsRemoved(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	f.reviewer.verifyFn = func() error { return fmt.Errorf("info/attributes: %w", source.ErrNoAttributeCopies) }
 	if status, data := f.do(t, "erin", "POST", "/v1/tasks/rt/refine", "r", "4", refineBody); status != 409 || !bytes.Contains(data, []byte(`"workspace_mismatch"`)) {

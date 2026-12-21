@@ -27,6 +27,7 @@ func scanWithTwoFindings() store.SecretScan {
 }
 
 func TestChangesShowTheSecretScanOfTheReviewedCommit(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	status, data := f.do(t, "dave", "GET", "/v1/tasks/rt/changes", "", "", nil)
 	if status != 200 || !bytes.Contains(data, []byte(`"secrets":null`)) {
@@ -42,6 +43,7 @@ func TestChangesShowTheSecretScanOfTheReviewedCommit(t *testing.T) {
 }
 
 func TestAnAcceptAnswersEachSecretFindingOverHTTP(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	f.setTip(reviewedCommit)
 	f.recordScan(t, reviewedCommit, scanWithTwoFindings())
@@ -62,6 +64,7 @@ func TestAnAcceptAnswersEachSecretFindingOverHTTP(t *testing.T) {
 }
 
 func TestAnAnsweredAcceptReplaysByItsKeyAfterItWroteTheAllowList(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	f.setTip(reviewedCommit)
 	f.recordScan(t, reviewedCommit, scanWithTwoFindings())
@@ -76,6 +79,7 @@ func TestAnAnsweredAcceptReplaysByItsKeyAfterItWroteTheAllowList(t *testing.T) {
 }
 
 func TestChangesMarkAScanOfAnotherCommitAsCoveringNothingAndAcceptRefusesIt(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	f.setTip(reviewedCommit)
 	f.recordScan(t, strings.Repeat("e", 40), scanWithTwoFindings())
@@ -90,6 +94,7 @@ func TestChangesMarkAScanOfAnotherCommitAsCoveringNothingAndAcceptRefusesIt(t *t
 }
 
 func TestAnAcceptOfAScanThatStoppedRecordingIsRefusedOverHTTP(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	f.setTip(reviewedCommit)
 	scan := scanWithTwoFindings()
