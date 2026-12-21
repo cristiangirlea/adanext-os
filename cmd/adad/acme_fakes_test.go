@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -317,12 +318,11 @@ type fakeDNS struct {
 	refuse     bool // any call at all fails the test
 	redirect   bool // every call is answered 307 to another path on this host
 	hang       bool // every call waits until the client gives up
-	hangCreate bool // a create makes the record, then waits until the client gives up
 	plain404   bool // a delete is answered 404 without the provider's record-missing code
 	hanging    int  // the calls waiting now
 	redirected int  // the calls that reached the redirect's target
 
-	delay time.Duration // every answered call takes this long, as on a busy runner
+	hangCreate func() // when set, the next create makes the record, calls this, then waits until the client gives up
 }
 
 func newFakeDNS(t *testing.T, host string) *fakeDNS {
@@ -405,11 +405,6 @@ func (f *fakeDNS) ok(w http.ResponseWriter, result any) {
 
 func (f *fakeDNS) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	if d := f.delay; d > 0 && !f.hang {
-		f.mu.Unlock()
-		time.Sleep(d)
-		f.mu.Lock()
-	}
 	if f.hang {
 		f.hanging++
 		f.mu.Unlock()
@@ -480,9 +475,10 @@ func (f *fakeDNS) serve(w http.ResponseWriter, r *http.Request) {
 		f.next++
 		id := fmt.Sprintf("%032x", f.next)
 		f.records[id] = body.Content
-		if f.hangCreate {
-			f.hangCreate = false
+		if hanging := f.hangCreate; hanging != nil {
+			f.hangCreate = nil
 			f.mu.Unlock()
+			hanging()
 			<-r.Context().Done()
 			f.mu.Lock()
 			return
@@ -616,6 +612,46 @@ func (f *acmeFixture) openIntents(t *testing.T) []store.ChallengeIntent {
 		t.Fatal(err)
 	}
 	return open
+}
+
+// issuanceDeadline passes when the test says, so that however slow the steps before it are, it
+// falls in the step under test.
+type issuanceDeadline struct {
+	context.Context // the parent: its end is the issuance's too
+	done            chan struct{}
+
+	mu  sync.Mutex
+	err error
+}
+
+func (d *issuanceDeadline) Done() <-chan struct{} { return d.done }
+
+func (d *issuanceDeadline) Err() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.err
+}
+
+func (d *issuanceDeadline) end(err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.err == nil {
+		d.err = err
+		close(d.done)
+	}
+}
+
+// deadlineByHand replaces the issuance's time limit with one that passes when the returned
+// function is called, during an issuance.
+func (f *acmeFixture) deadlineByHand() (pass func()) {
+	var current atomic.Pointer[issuanceDeadline]
+	f.i.withTimeout = func(ctx context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
+		d := &issuanceDeadline{Context: ctx, done: make(chan struct{})}
+		stop := context.AfterFunc(ctx, func() { d.end(ctx.Err()) })
+		current.Store(d)
+		return d, func() { stop(); d.end(context.Canceled) }
+	}
+	return func() { current.Load().end(context.DeadlineExceeded) }
 }
 
 func tlsConfigFor(pool *x509.CertPool) *tls.Config {

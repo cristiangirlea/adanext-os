@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -947,28 +948,39 @@ func TestAHangingProviderWithoutAShutdownPutsTheCleanupOnItsBackoff(t *testing.T
 	}
 }
 
+func TestAnIssuanceThatNeverFinishesEndsAtItsTimeLimit(t *testing.T) {
+	f := newACMEFixture(t)
+	f.installToken(t)
+	// The limit may fall in any step: the issuance fails there all the same.
+	f.i.issueTimeout = 100 * time.Millisecond
+	f.i.lookupTXT = func(ctx context.Context, _ string) ([]string, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	ctx, cancel := context.WithCancel(bg)
+	done := make(chan struct{})
+	go func() { defer close(done); f.i.runDue(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the issuance outlived its time limit")
+	}
+	if failed := f.notices("renewal_failed"); len(failed) != 1 {
+		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
+	}
+}
+
 func TestAnIssuanceThatTimesOutStillDeletesItsChallengeRecord(t *testing.T) {
 	f := newACMEFixture(t)
 	f.installToken(t)
-	// Long enough for the order and the record's creation even when the provider answers slowly, as on
-	// a busy runner, so the deadline falls in the lookup.
-	f.i.issueTimeout = 3 * time.Second
-	f.dns.set(func(d *fakeDNS) { d.delay = 400 * time.Millisecond })
-	reached := make(chan struct{}, 1)
-	f.i.lookupTXT = func(ctx context.Context, string string) ([]string, error) {
-		select {
-		case reached <- struct{}{}:
-		default:
-		}
+	pass := f.deadlineByHand()
+	f.i.lookupTXT = func(ctx context.Context, _ string) ([]string, error) {
+		pass()
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
 	f.i.runDue(bg)
-	select {
-	case <-reached:
-	default:
-		t.Fatal("the issuance ran out of time before the lookup")
-	}
 	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].Step != "propagation" {
 		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
 	}
@@ -1058,26 +1070,22 @@ func TestANameChangedLateInAnIssuanceRecordsNothingAndTheLoopOrdersForTheNewName
 func TestClosingTheListenerCutsShortTheCleanupOfATimedOutIssuance(t *testing.T) {
 	f := newACMEFixture(t)
 	f.installToken(t)
-	// Long enough for the order and the record's creation even when the provider answers slowly, as on
-	// a busy runner, so the deadline falls in the lookup.
-	f.i.issueTimeout = 3 * time.Second
-	f.dns.set(func(d *fakeDNS) { d.delay = 400 * time.Millisecond })
+	pass := f.deadlineByHand()
 	// The record is created; then public DNS never answers and the provider stops answering too.
-	reached := make(chan struct{}, 1)
-	f.i.lookupTXT = func(ctx context.Context, string string) ([]string, error) {
+	reached := make(chan struct{})
+	arrive := sync.OnceFunc(func() { close(reached) })
+	f.i.lookupTXT = func(ctx context.Context, _ string) ([]string, error) {
 		f.dns.set(func(d *fakeDNS) { d.hang = true })
-		select {
-		case reached <- struct{}{}:
-		default:
-		}
+		arrive()
+		pass()
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
 	f.l.startIssuance()
 	select {
 	case <-reached:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the issuance ran out of time before the lookup")
+	case <-time.After(30 * time.Second):
+		t.Fatal("the issuance did not reach the lookup")
 	}
 	waitHanging(t, f)
 	start := time.Now()
@@ -1093,13 +1101,11 @@ func TestClosingTheListenerCutsShortTheCleanupOfATimedOutIssuance(t *testing.T) 
 func TestACreateCallThatHangsPastTheDeadlineLeavesNoRecordAndNoIntent(t *testing.T) {
 	f := newACMEFixture(t)
 	f.installToken(t)
-	// Long enough for the order even when the provider answers slowly, so the deadline falls in the
-	// create.
-	f.i.issueTimeout = 3 * time.Second
-	f.dns.set(func(d *fakeDNS) { d.hangCreate = true; d.delay = 400 * time.Millisecond })
+	pass := f.deadlineByHand()
+	f.dns.set(func(d *fakeDNS) { d.hangCreate = pass })
 	f.i.runDue(bg)
 	if !f.dns.sawCreate() {
-		t.Fatal("the issuance ran out of time before the create")
+		t.Fatal("the issuance did not reach the create")
 	}
 	if failed := f.notices("renewal_failed"); len(failed) != 1 || failed[0].Step != "dns_create" {
 		t.Fatalf("notices %+v", f.l.Status().Issuance.Notices)
