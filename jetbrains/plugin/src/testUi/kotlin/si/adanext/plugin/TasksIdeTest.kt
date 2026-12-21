@@ -26,8 +26,6 @@ import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import si.adanext.client.Caller
-import si.adanext.client.Dispatcher
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipEntry
@@ -36,31 +34,7 @@ import kotlin.io.path.outputStream
 import kotlin.io.path.writeText
 
 // The project's actions, the folder popup and the followed task in a real IDE, against a real adad.
-class TasksIdeTest : IdeFixture() {
-    // The test's own way to adad, beside the IDE's.
-    private val other = Dispatcher(client)
-    private val me = object : Caller {
-        override val id = "test"
-        override fun alive() = true
-        override fun push(subId: String, message: JsonObject) {}
-    }
-
-    private fun answer(method: String, vararg args: JsonElement) = other.handle(me, JsonPrimitive(method), JsonArray(args.toList()))
-    private fun value(method: String, vararg args: JsonElement): JsonObject {
-        val result = answer(method, *args)
-        assertTrue(result.getValue("ok").jsonPrimitive.boolean, "$method: ${result["error"]}")
-        return result.getValue("value").jsonObject
-    }
-    private fun task(id: String) = value("getTask", JsonPrimitive(id))
-    private fun attempt(id: String) = task(id)["attempt"] as? JsonObject
-    private fun ready(objective: String): String {
-        val created = value("createTask", buildJsonObject {
-            put("project", "project")
-            put("objective", objective)
-        })
-        return value("ready", created.getValue("id"), created.getValue("revision")).text("id")
-    }
-
+class TasksIdeTest : ActionsFixture() {
     @Test
     fun `tasks start, cancel and are followed from the IDE, and a folder is imported by its popup`() {
         val requests = projects.resolve("adad-requests.log")
@@ -315,34 +289,6 @@ class TasksIdeTest : IdeFixture() {
         }
     }
 
-    // A committed repository that is the project's one content root.
-    private fun repository(name: String): Path {
-        val folder = project(name)
-        folder.resolve("$name.iml").writeText("""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <module type="EMPTY_MODULE" version="4">
-              <component name="NewModuleRootManager" inherit-compiler-output="true">
-                <content url="file://${'$'}MODULE_DIR${'$'}" />
-                <orderEntry type="sourceFolder" forTests="false" />
-              </component>
-            </module>
-        """.trimIndent())
-        folder.resolve(".idea/modules.xml").writeText("""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <project version="4">
-              <component name="ProjectModuleManager">
-                <modules><module fileurl="file://${'$'}PROJECT_DIR${'$'}/$name.iml" filepath="${'$'}PROJECT_DIR${'$'}/$name.iml" /></modules>
-              </component>
-            </project>
-        """.trimIndent())
-        // No README.md: the IDE would open it in its Markdown preview, a browser of its own.
-        folder.resolve("notes.txt").writeText("a repository\n")
-        git(folder, "init", "-q")
-        git(folder, "add", "notes.txt")
-        git(folder, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "first")
-        return folder
-    }
-
     // A content root beside the project's own, and whether the folder popup offers it.
     private class Root(val name: String, val url: String, val offered: Boolean, val seen: (JsonObject) -> Boolean)
 
@@ -368,56 +314,6 @@ class TasksIdeTest : IdeFixture() {
             if (Files.isDirectory(Path.of(share))) roots += Root("shared", "file://$share", false) { it.text("path").startsWith("//") }
         }
         return roots
-    }
-
-    private class Popup(val title: String, val labels: List<String>, val selected: Int)
-
-    private inner class Ide(private val tasks: TasksRef) {
-        fun invoke(action: String) = tasks.invoke("si.adanext.$action")
-        fun status(): String = tasks.status()
-        fun shows(text: String) = await("the status bar never showed \"$text\"; it says ${status()}") { status() == text }
-        fun dialog(): List<String> = Json.parseToJsonElement(tasks.dialog()).jsonArray.map { it.jsonPrimitive.content }
-        fun press(button: String) = tasks.press(button)
-        fun accept() = tasks.choose(-1)
-        fun forgetAnswers() {
-            while (tasks.answer().isNotEmpty()) Unit
-        }
-
-        // The answer of the next popup to close, which must be [title].
-        fun answer(title: String): String? {
-            var answer: JsonObject? = null
-            await("no popup answered") { tasks.answer().takeIf { it.isNotEmpty() }?.let { answer = Json.parseToJsonElement(it).jsonObject } != null }
-            assertEquals(title, answer!!.text("title"))
-            return (answer!!["label"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        }
-
-        fun roots(): List<JsonObject> = Json.parseToJsonElement(tasks.roots()).jsonArray.map { it.jsonObject }
-        fun input(text: String) = tasks.input(text)
-        fun dismiss() = tasks.dismiss()
-
-        fun notice(): String {
-            var text = ""
-            await("the IDE told nothing") { tasks.notice().also { text = it }.isNotEmpty() }
-            return text
-        }
-
-        fun popup(title: String): Popup {
-            var popup: Popup? = null
-            await("\"$title\" never opened") {
-                popup = tasks.popup().takeIf { it.isNotEmpty() }?.let { text ->
-                    val shown = Json.parseToJsonElement(text).jsonObject
-                    Popup(shown.text("title"), shown.getValue("labels").jsonArray.map { it.jsonPrimitive.content }, shown.getValue("selected").jsonPrimitive.int)
-                }
-                popup?.title == title
-            }
-            return checkNotNull(popup)
-        }
-
-        fun choose(title: String, label: String) {
-            val index = popup(title).labels.indexOf(label)
-            assertTrue(index >= 0, "\"$title\" does not offer \"$label\"")
-            tasks.choose(index)
-        }
     }
 }
 
@@ -448,19 +344,4 @@ interface ModuleRef
 @Remote("com.intellij.openapi.roots.ModuleRootModificationUtil")
 interface ModuleRootsRef {
     fun addContentRoot(module: ModuleRef, file: VirtualFileRef)
-}
-
-@Remote("si.adanext.plugin.AdaTasksTest", plugin = "si.adanext")
-interface TasksRef {
-    fun invoke(action: String)
-    fun popup(): String
-    fun choose(index: Int)
-    fun input(text: String)
-    fun dismiss()
-    fun notice(): String
-    fun roots(): String
-    fun answer(): String
-    fun dialog(): String
-    fun press(button: String)
-    fun status(): String
 }

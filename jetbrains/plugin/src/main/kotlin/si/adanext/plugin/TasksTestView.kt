@@ -1,5 +1,8 @@
 package si.adanext.plugin
 
+import com.intellij.diff.contents.DocumentContent
+import com.intellij.diff.contents.FileContent
+import com.intellij.diff.requests.SimpleDiffRequest
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUiKind
 import com.intellij.openapi.actionSystem.AnActionEvent
@@ -9,6 +12,8 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
+import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.EditorKind
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.ui.ComponentUtil
@@ -41,6 +46,30 @@ internal class TasksTestView {
     @Volatile private var roots = "[]"
     private val answers = ConcurrentLinkedQueue<String>()
     private val notices = ConcurrentLinkedQueue<String>()
+
+    @Volatile var diffs: List<SimpleDiffRequest> = emptyList()
+
+    // The IDE's open diff editors: their text and whether they take edits.
+    fun diffEditors(): String = buildJsonArray {
+        for (editor in EditorFactory.getInstance().allEditors) if (editor.editorKind == EditorKind.DIFF) {
+            add(buildJsonObject {
+                put("text", editor.document.text)
+                put("viewer", editor.isViewer)
+            })
+        }
+    }.toString()
+
+    fun diffs(): String = buildJsonArray {
+        for (request in diffs) add(buildJsonObject {
+            put("title", request.title.orEmpty())
+            put("names", buildJsonArray { request.contentTitles.forEach { add(it.orEmpty()) } })
+            put("texts", buildJsonArray { request.contents.forEach { add((it as? DocumentContent)?.document?.text) } })
+            // Whether a side is held in a file on disk rather than in memory.
+            put("disk", buildJsonArray {
+                request.contents.forEach { add(((it as? FileContent)?.file ?: (it as? DocumentContent)?.highlightFile)?.isInLocalFileSystem == true) }
+            })
+        })
+    }.toString()
 
     fun shown(title: String, labels: List<String>, popup: JBPopup, list: JList<*>) {
         open = Shown(title, labels, popup, list)
@@ -142,6 +171,8 @@ class AdaTasksTest(private val project: Project) {
     fun answer(): String = view.answer()
     fun dialog(): String = onEdt { view.dialog() }
     fun press(button: String) = later { press(button) }
+    fun diffs(): String = onEdt { view.diffs() }
+    fun diffEditors(): String = onEdt { view.diffEditors() }
     fun status(): String {
         view
         return project.service<AdaTasks>().status?.text.orEmpty()

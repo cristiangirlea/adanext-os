@@ -27,6 +27,8 @@ import com.intellij.ide.starter.runner.Starter
 import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.readText
@@ -193,10 +195,10 @@ abstract class IdeFixture {
     private lateinit var launch: ProcessBuilder
     private lateinit var coordinator: Process
 
-    protected fun withCoordinator(requests: Path? = null, control: Path? = null, test: () -> Unit) {
+    protected fun withCoordinator(requests: Path? = null, control: Path? = null, engine: Path? = null, test: () -> Unit) {
         launch = ProcessBuilder(binary("adad"), "-state-dir", location.stateDir, "-name", location.name,
-            "-engine", checkNotNull(System.getenv("ADANEXT_ENGINE")),
-            "-engine-sha256", checkNotNull(System.getenv("ADANEXT_ENGINE_SHA256")))
+            "-engine", engine?.toString() ?: checkNotNull(System.getenv("ADANEXT_ENGINE")),
+            "-engine-sha256", engine?.let(::sha256) ?: checkNotNull(System.getenv("ADANEXT_ENGINE_SHA256")))
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
             .redirectError(ProcessBuilder.Redirect.INHERIT)
         if (requests != null) launch.environment()["ADANEXT_TEST_REQUEST_LOG"] = requests.toString()
@@ -216,6 +218,8 @@ abstract class IdeFixture {
         coordinator = launch.start()
         fixture.until(IdeStage.READY) { if (runCatching { client.probeCoordinator() }.getOrNull() == true) 1 else 0 }
     }
+
+    private fun sha256(file: Path) = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)))
 
     private fun endCoordinator() {
         try {
