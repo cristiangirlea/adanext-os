@@ -88,7 +88,7 @@ function CheckItem({ client, taskId, result }: { client: AdaClient; taskId: stri
           <pre aria-label={`Log of ${name}`}>
             <Marked text={log.text} keepNewlines />
           </pre>
-          {log.truncated && <p className="note">The log was cut at the check's output cap.</p>}
+          {log.truncated && <p className="note">The log is incomplete: it reached the check's output cap, or Ada stopped reading it before the check's output ended.</p>}
           {log.partial && <p className="note">Only the first 1 MiB is shown.</p>}
         </div>
       ) : (
