@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -174,7 +176,122 @@ func TestCreateGetAndListTasksHideUnknownAndForeignIDs(t *testing.T) {
 	}
 }
 
+// Keep a real writer active beyond SQLite's busy timeout, then roll it back.
+func holdTaskWriter(t *testing.T, s *store.Store) func() {
+	t.Helper()
+	locked, unlock, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	rollback := errors.New("roll back the lock holder")
+	go func() {
+		_, err := s.Do(context.Background(), "", "hold-lock", "hold-lock", nil, func(*store.Tx) ([]byte, error) {
+			close(locked)
+			<-unlock
+			return nil, rollback
+		})
+		done <- err
+	}()
+	select {
+	case <-locked:
+	case err := <-done:
+		t.Fatalf("take the write lock: %v", err)
+	}
+	return sync.OnceFunc(func() {
+		close(unlock)
+		if err := <-done; !errors.Is(err, rollback) {
+			t.Errorf("lock holder: %v", err)
+		}
+	})
+}
+
+func TestCreateThatOutwaitsTheWriteLockIsRetryableWithItsKey(t *testing.T) {
+	f := newFixture(t)
+	release := holdTaskWriter(t, f.s)
+	defer release()
+
+	body := []byte(`{"project":"a","objective":"work","criteria":"done"}`)
+	req, err := http.NewRequest("POST", "http://ipc/v1/tasks", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Idempotency-Key", "contended")
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	resp, err := f.client.Do(req.WithContext(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refusal errorBody
+	if resp.StatusCode != 503 || json.Unmarshal(data, &refusal) != nil || refusal != (errorBody{"busy", "server busy"}) || resp.Header.Get("Retry-After") != "2" {
+		t.Fatalf("contended create: %d %s, Retry-After=%q", resp.StatusCode, data, resp.Header.Get("Retry-After"))
+	}
+
+	release()
+	// Another client can win the key before the refused request retries.
+	status, winner := f.request(t, "POST", "/v1/tasks", "contended", "", body)
+	status2, replay := f.request(t, "POST", "/v1/tasks", "contended", "", body)
+	if status != 201 || status2 != 201 || !bytes.Equal(winner, replay) {
+		t.Fatalf("winner and replay: %d %s, %d %s", status, winner, status2, replay)
+	}
+	create(t, f, "other", "work")
+	code, list := f.request(t, "GET", "/v1/tasks", "", "", nil)
+	var tasks []any
+	if err := json.Unmarshal(list, &tasks); code != 200 || err != nil || len(tasks) != 2 {
+		t.Fatalf("list: %d %s %v", code, list, err)
+	}
+}
+
+func TestOnlyTaskCreationReportsTheWriterLockAsBusy(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		err          error
+	}{
+		{"GET", "/v1/tasks", store.ErrWriterBusy},
+		{"POST", "/v1/tasks/t/ready", store.ErrWriterBusy},
+		{"POST", "/v1/tasks", context.Canceled},
+		{"POST", "/v1/tasks", errors.New("database is locked")},
+	} {
+		w := httptest.NewRecorder()
+		if writeTaskBusy(w, httptest.NewRequest(tc.method, tc.path, nil), tc.err) || w.Body.Len() != 0 || w.Header().Get("Retry-After") != "" {
+			t.Fatalf("unexpected busy response for %s %s: %v", tc.method, tc.path, tc.err)
+		}
+	}
+}
+
+func TestTaskCreationCanRetryWhenTheSessionRefreshNeedsTheWriter(t *testing.T) {
+	f := newNetFixture(t)
+	owner := f.mustEnroll(t, f.newCode(t, "local"), newSoftKey(t))
+	f.clock.Advance(sessionTouch)
+	release := holdTaskWriter(t, f.s)
+	defer release()
+	send := func() reply {
+		return f.keyed(t, "POST", "/v1/tasks", owner, "contended", "", map[string]string{"project": "p", "objective": "work"})
+	}
+	if r := send(); r.status != 503 || r.header.Get("Retry-After") != "2" || !bytes.Equal(bytes.TrimSpace(r.body), marshal(t, errorBody{"busy", "server busy"})) {
+		t.Fatalf("contended refresh: %d %s", r.status, r.body)
+	}
+	release()
+	first, again := send(), send()
+	if first.status != 201 || again.status != 201 || !bytes.Equal(first.body, again.body) {
+		t.Fatalf("create and replay: %d, %d", first.status, again.status)
+	}
+	var tasks []any
+	list := f.call(t, "GET", "/v1/tasks", owner, nil)
+	if list.status != 200 || json.Unmarshal(list.body, &tasks) != nil || len(tasks) != 2 {
+		t.Fatal("expected the fixture task and one new task")
+	}
+}
+
 func TestCreateKeysReplayAndConcurrentClientsMakeOneTaskPerKey(t *testing.T) {
+	t.Run("concurrent", func(t *testing.T) { checkConcurrentCreates(t, false) })
+	t.Run("writer held until the first refusal", func(t *testing.T) { checkConcurrentCreates(t, true) })
+}
+
+func checkConcurrentCreates(t *testing.T, holdWriter bool) {
+	t.Helper()
 	f := newFixture(t)
 	first := create(t, f, "same", "work")
 	again := create(t, f, "same", "work")
@@ -185,6 +302,26 @@ func TestCreateKeysReplayAndConcurrentClientsMakeOneTaskPerKey(t *testing.T) {
 	if code != 422 {
 		t.Fatal(code)
 	}
+	var release func()
+	if holdWriter {
+		release = holdTaskWriter(t, f.s)
+		defer release()
+	}
+	// A slow writer can outlast SQLite's timeout. Honor the two-second
+	// Retry-After once, keeping the key and payload identical.
+	send := func(key string) (int, []byte) {
+		payload := []byte(`{"project":"a","objective":"work","criteria":"done"}`)
+		code, body := f.request(t, "POST", "/v1/tasks", key, "", payload)
+		var refusal errorBody
+		if code == http.StatusServiceUnavailable && json.Unmarshal(body, &refusal) == nil && refusal == (errorBody{"busy", "server busy"}) {
+			if holdWriter {
+				release()
+			}
+			time.Sleep(2 * time.Second)
+			return f.request(t, "POST", "/v1/tasks", key, "", payload)
+		}
+		return code, body
+	}
 	var wg sync.WaitGroup
 	errs := make(chan error, 30)
 	ids := make(chan string, 10)
@@ -192,7 +329,7 @@ func TestCreateKeysReplayAndConcurrentClientsMakeOneTaskPerKey(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			code, body := f.request(t, "POST", "/v1/tasks", fmt.Sprintf("unique-%d", i), "", []byte(`{"project":"a","objective":"work","criteria":"done"}`))
+			code, body := send(fmt.Sprintf("unique-%d", i))
 			if code != 201 {
 				errs <- fmt.Errorf("%d %s", code, body)
 			}
@@ -202,7 +339,7 @@ func TestCreateKeysReplayAndConcurrentClientsMakeOneTaskPerKey(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			code, body := f.request(t, "POST", "/v1/tasks", "concurrent-same", "", []byte(`{"project":"a","objective":"work","criteria":"done"}`))
+			code, body := send("concurrent-same")
 			var task map[string]any
 			json.Unmarshal(body, &task)
 			if code != 201 {

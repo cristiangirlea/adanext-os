@@ -234,6 +234,9 @@ func (n *network) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, ok, err := n.authenticate(r)
 	if err != nil {
+		if writeTaskBusy(w, r, err) {
+			return
+		}
 		writeInternalError(w, err)
 		return
 	}
