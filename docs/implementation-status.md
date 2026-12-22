@@ -2934,6 +2934,21 @@ count as a known zero or be left out of totals.
   Reason: useful visibility now, without inventing provider billing or importing unrelated run
   records.
 
+- **2026-12-21, a path import accepts a mapped network drive, an import root refuses one (#216).**
+  The owner keeps the difference.
+  - **A path import is the owner's own choice on their own PC.** `/v1/projects/inspect` and
+    `/v1/projects` are never served on the network. A mapped drive is one the person has already
+    connected, unlike a `\\server\share` path, which stays refused because opening it can send
+    their Windows credentials to that server.
+  - **An import root is a grant to other people**, who browse it from another machine. It stays
+    limited to local volumes.
+  - **The cost is speed.** Git checks many files, which is slow over a network, so importing and
+    snapshotting such a project can be slow. Ada's own clone and worktrees stay in its state
+    directory.
+
+  Reason: refusing would shut out people whose repositories live on such a drive, for little
+  security gain.
+
 ## Owner actions pending
 
 1. ~~Create the repository~~ (done by the owner, 2026-10-11).
