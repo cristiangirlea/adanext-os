@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -280,8 +281,9 @@ func (n *network) authenticate(r *http.Request) (store.Session, bool, error) {
 	if sess, ok, err = n.live(r.Context(), sess, now); !ok || err != nil {
 		return store.Session{}, false, err
 	}
-	// An open page's poll is not a use: it may only withhold the refresh.
-	if r.Header.Get("Ada-Poll") == "1" {
+	// An open page's poll is not a use: it may only withhold the refresh. Nor is an event stream,
+	// which a browser reopens by itself and cannot mark.
+	if r.Header.Get("Ada-Poll") == "1" || strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
 		return sess, true, nil
 	}
 	if last, err := time.Parse(time.RFC3339Nano, sess.LastUsed); err == nil && now.Sub(last) >= sessionTouch {

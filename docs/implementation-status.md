@@ -2691,6 +2691,12 @@ count as a known zero or be left out of totals.
   - **Background reads.** A request with `Ada-Poll: 1` is served without touching the session's
     last use, so an open page reading every minute still lets the session end after 8 idle hours.
     The header can only withhold that refresh.
+
+    On 2026-12-21 the owner chose that this holds while a task runs too (#180). The browser client
+    sends the header on every read but one: the account read it makes when the page opens, when
+    the person returns to it, and at most once a minute while they click, tap, type or scroll. An
+    event stream never counts as a use: a browser reopens a dropped one by itself and cannot add a
+    header to it. The task keeps running when the session ends.
   - **Waits.** No wait in the issuer is longer than an hour. A long timer stops counting while a
     host sleeps, so the loop reads the clock again at least hourly.
   - **A renamed host.** An intent for a host name that is no longer configured stays open with no

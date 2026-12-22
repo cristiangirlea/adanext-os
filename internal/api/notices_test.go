@@ -10,12 +10,17 @@ import (
 // poll reads the signed-in account as an open page's minute poll does: with Ada-Poll: 1.
 func (f *netFixture) poll(t *testing.T, cookie string) reply {
 	t.Helper()
-	req, err := http.NewRequest("GET", f.server.URL+"/v1/account", nil)
+	return f.read(t, cookie, "/v1/account", "Ada-Poll", "1")
+}
+
+func (f *netFixture) read(t *testing.T, cookie, path, header, value string) reply {
+	t.Helper()
+	req, err := http.NewRequest("GET", f.server.URL+path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Host = testRPID
-	req.Header.Set("Ada-Poll", "1")
+	req.Header.Set(header, value)
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: cookie})
 	resp, err := f.server.Client().Do(req)
 	if err != nil {
@@ -85,6 +90,55 @@ func TestAnOwnerPagePolledEveryMinuteStillExpiresEightIdleHoursAfterItsLastRealU
 	f.clock.Advance(time.Minute)
 	if r := f.poll(t, owner); r.status != 401 {
 		t.Fatalf("a poll eight idle hours after the last use: %d %s", r.status, r.body)
+	}
+}
+
+func TestAnUnattendedPageOnARunningTaskStillExpiresAfterEightIdleHours(t *testing.T) {
+	f := newWebFixture(t, testUI)
+	owner := f.mustEnroll(t, f.newCode(t, "local"), newSoftKey(t))
+	for minute := 1; minute < int(sessionIdle/time.Minute); minute++ {
+		f.clock.Advance(time.Minute)
+		if r := f.read(t, owner, "/v1/tasks/t", "Ada-Poll", "1"); r.status != 200 {
+			t.Fatalf("the task %d minutes after the last use: %d %s", minute, r.status, r.body)
+		}
+		// A browser's EventSource reopens a dropped stream itself and cannot send Ada-Poll.
+		if minute%60 == 0 {
+			f.openStream(t, owner).Body.Close()
+		}
+	}
+	f.clock.Advance(time.Minute)
+	if r := f.read(t, owner, "/v1/tasks/t", "Ada-Poll", "1"); r.status != 401 {
+		t.Fatalf("the task eight idle hours after the last use: %d %s", r.status, r.body)
+	}
+}
+
+func TestAPollOrStreamIsRefusedOnceItsSessionIsSevenDaysOldOrRevoked(t *testing.T) {
+	marks := map[string][3]string{
+		"a poll":   {"/v1/tasks/t", "Ada-Poll", "1"},
+		"a stream": {"/v1/attempts/a/events", "Accept", "text/event-stream"},
+	}
+	for what, mark := range marks {
+		f := newWebFixture(t, testUI)
+		key := newSoftKey(t)
+		old := f.mustEnroll(t, f.newCode(t, "local"), key)
+		for used := time.Duration(0); used < sessionAbsolute-time.Hour; used += time.Hour {
+			f.clock.Advance(time.Hour)
+			if !f.signedIn(t, old) {
+				t.Fatalf("signed out %s after signing in", used)
+			}
+		}
+		// No other request may come first: one that finds the session expired deletes it.
+		f.clock.Advance(time.Hour)
+		if r := f.read(t, old, mark[0], mark[1], mark[2]); r.status != 401 {
+			t.Fatalf("%s of a session seven days old: %d", what, r.status)
+		}
+		revoked := f.mustLogin(t, key)
+		if r := f.call(t, "POST", "/v1/session/logout", revoked, map[string]any{}); r.status >= 300 {
+			t.Fatalf("logout: %d %s", r.status, r.body)
+		}
+		if r := f.read(t, revoked, mark[0], mark[1], mark[2]); r.status != 401 {
+			t.Fatalf("%s of a revoked session: %d", what, r.status)
+		}
 	}
 }
 
