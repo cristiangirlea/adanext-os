@@ -26,6 +26,17 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   the IDE closes, and shows its state in the status bar, where a click retries a failed connection
   or opens the setting. In remote development neither the backend nor the thin client contacts or
   starts `adad`, and the status bar says Ada is local only (#222).
+- An "Ada" tool window shows the workspace in the IDE's embedded browser, with no network of its
+  own: every call goes through the plugin's allowlist to `adad`. It has none of the owner's or the
+  desktop's controls, and in a project the IDE does not trust it refuses imports, starts, refines
+  and allowing decisions. On Ubuntu 24.04 the IDE may suspend its browser and offers a button to
+  enable it (#271).
+- Start, cancel and follow tasks from the IDE's Tools menu, with readonly offered first and yolo
+  asked for twice. The status bar shows the followed task, and the import takes a folder only from
+  a popup of the project's own content roots (#272).
+- "Show a task's changes" opens them in the IDE's own diff view, both sides read-only and read
+  from Ada's clone, never from the checkout. A file too large to read, a binary file, a symbolic
+  link, a submodule and a name that is not UTF-8 are named and not opened (#273).
 
 ### M4c Editor integration
 
@@ -59,6 +70,8 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   the DNS-01 challenge, with a DNS token file the owner chooses on the desktop. Challenge records
   are cleaned up even after a crash, and a failed renewal is shown to the owner on the desktop and
   in the browser, whose background reads never extend an idle session (#181).
+- A page left open in the browser now signs out after 8 idle hours while a task runs too; before,
+  its reads of the running task kept it signed in. The task keeps running (#269).
 
 ### M4 The workflow
 
@@ -94,6 +107,8 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
 - When the JetBrains plugin cannot connect to `adad`, it keeps the message in the tooltip and
   logs the exception and its causes in `idea.log`. If an IDE test times out waiting for a status,
   it reports the expected status and the widget's tooltip when safe to display (#253).
+- The JetBrains status bar no longer stays at "Ada: Checking" when `adad` answers while the IDE is
+  still opening the project (#270).
 - If SQLite cannot take the write lock in time to create a task or refresh the session first,
   `POST /v1/tasks` returns `503 busy` with `Retry-After`. Retry with the same request body and
   `Idempotency-Key` to avoid creating a second task (#254).
