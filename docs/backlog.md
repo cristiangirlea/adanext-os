@@ -928,7 +928,7 @@ lacks fails a test.
   - **The `.zip`** holds the client and no test probe.
 
   The slice adds the plugin's rows to `AGENTS.md` and its downloads to CI's cache.
-- [ ] **M4e.3 The tool window and the page.** An "Ada" tool window shows the shared UI in the IDE's
+- [x] **M4e.3 The tool window and the page** (#92: #271, 2026-12-22). An "Ada" tool window shows the shared UI in the IDE's
   embedded browser (JCEF) on the `"editor"` channel.
   - **The bundle.** The plugin's build copies the built UI (`ui/dist`) into the `.zip`, and the
     `.zip` check confirms it is there, as the `.vsix` check does.
@@ -987,7 +987,7 @@ lacks fails a test.
 
   If JCEF does not render under Xvfb in the Starter run, the slice stops and reports. It never
   drops the panel's tests.
-- [ ] **M4e.4 Project actions.**
+- [x] **M4e.4 Project actions** (#92: #272, 2026-12-22).
   - **Choosing a folder.** `chooseFolder` is a popup of the calling project's content roots, the
     only way a path enters (decisions log, 2026-10-20). Only a root on the local file system is
     offered: not a virtual one, and not one under a UNC path, `\\wsl$` or `\\wsl.localhost`. The
@@ -1018,7 +1018,7 @@ lacks fails a test.
   - **An untrusted project:** "Start a task" makes no call, and cancelling and following work.
   - **The widget:** it follows the task's states, and reads the task again after a panel write
     that adds no event and after a reconnection.
-- [ ] **M4e.5 Changes in the IDE's diff view.**
+- [x] **M4e.5 Changes in the IDE's diff view** (#92: #273, into `main` with #272, 2026-12-22).
   - **The action.** "Show a task's changes" offers the tasks whose attempt has an agent-changes
     commit, with the followed one preselected. It opens the IDE's own diff view with one diff entry
     per changed file.
