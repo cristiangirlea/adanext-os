@@ -21,6 +21,8 @@
               description="Cancel a task that runs or waits to start"/>
       <action id="si.adanext.followTask" class="si.adanext.plugin.FollowTaskAction" text="Follow a Task…"
               description="Show a task's state in the status bar"/>
+      <action id="si.adanext.showChanges" class="si.adanext.plugin.ShowChangesAction" text="Show a Task's Changes…"
+              description="Open what an agent changed in the diff view"/>
     </group>
   </actions>
 </idea-plugin>

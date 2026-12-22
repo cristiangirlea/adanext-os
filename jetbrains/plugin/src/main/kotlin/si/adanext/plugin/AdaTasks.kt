@@ -91,7 +91,7 @@ internal class AdaTasks(private val project: Project) : ActionHost, PanelTasks, 
     )
     internal val test = if (isTestMode(System.getProperty("idea.is.integration.test"))) TasksTestView() else null
 
-    fun run(action: (ActionHost) -> Unit) = AppExecutorUtil.getAppExecutorService().execute {
+    fun run(action: (AdaTasks) -> Unit) = AppExecutorUtil.getAppExecutorService().execute {
         if (!disposed) action(this)
     }
 
@@ -115,6 +115,8 @@ internal class AdaTasks(private val project: Project) : ActionHost, PanelTasks, 
     override fun follow(taskId: String) = follower.follow(taskId)
     override fun refresh() = follower.refresh()
     val followed: String? get() = follower.followed
+
+    fun showChanges() = showChanges(this, ChangesView(project, { followed }, test), AppExecutorUtil.getAppExecutorService())
 
     override fun trusted() = TrustedProjects.isProjectTrusted(project)
 
@@ -192,7 +194,7 @@ internal class AdaTasks(private val project: Project) : ActionHost, PanelTasks, 
     }
 }
 
-internal abstract class AdaAction(private val action: (ActionHost) -> Unit) : DumbAwareAction() {
+internal abstract class AdaAction(private val action: (AdaTasks) -> Unit) : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
 
     override fun update(event: AnActionEvent) {
@@ -207,3 +209,4 @@ internal abstract class AdaAction(private val action: (ActionHost) -> Unit) : Du
 internal class StartTaskAction : AdaAction(::startTask)
 internal class CancelTaskAction : AdaAction(::cancelTask)
 internal class FollowTaskAction : AdaAction(::followTask)
+internal class ShowChangesAction : AdaAction({ it.showChanges() })

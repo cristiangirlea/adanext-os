@@ -32,6 +32,7 @@ cleanup() {
 trap cleanup EXIT
 go build -tags=fakeengine -o "$build/adad$suffix" ./cmd/adad
 go build -tags=fakeengine -o "$build/fakeengine$suffix" ./internal/executor/testdata/fakeengine
+go build -tags=fakeengine -o "$build/editengine$suffix" ./desktop/e2e/editengine
 go build -tags=fakeengine -o "$build/testseed$suffix" ./internal/store/testseed
 go build -tags=fakeengine -o "$build/fakeendpoint$suffix" ./jetbrains/testdata/fakeendpoint
 go build -o "$build/launcher$suffix" ./jetbrains/testdata/launcher
