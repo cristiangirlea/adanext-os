@@ -192,6 +192,12 @@ class PanelSessionTest {
         queue.runAll()
         assertEquals(listOf("""{"type":"result","id":1,"result":{"ok":true,"value":"getTask"},"page":"page-1"}"""), posted)
         posted.clear()
+        // The page after a reload has a name of its own.
+        session.receive("""{"type":"loaded","page":"page-2"}""")
+        session.receive("""{"type":"call","id":1,"method":"getTask","args":["t1"]}""")
+        queue.runAll()
+        assertEquals(listOf("""{"type":"result","id":1,"result":{"ok":true,"value":"getTask"},"page":"page-2"}"""), posted)
+        posted.clear()
         // A name that is not one is not repeated back; the page then takes the answer as its own.
         for (name in listOf("\"bad name\"", "\"${"a".repeat(65)}\"", "7", "null")) {
             session.receive("""{"type":"loaded","page":$name}""")
