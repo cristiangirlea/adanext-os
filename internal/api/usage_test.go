@@ -55,6 +55,7 @@ func TestTaskHistoryIsScopedAndListsOnlyCountsUntilDetailIsRead(t *testing.T) {
 }
 
 func TestAcceptResponseKeepsRecordedUsageAndHistory(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t, store.AwaitingReview, "ended_ok", reviewedCommit)
 	f.setTip(reviewedCommit)
 	ctx := context.Background()
