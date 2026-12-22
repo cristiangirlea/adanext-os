@@ -6,6 +6,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.wm.StatusBar
 import com.intellij.openapi.wm.StatusBarWidget
 import com.intellij.openapi.wm.StatusBarWidgetFactory
+import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.util.Consumer
 import com.intellij.util.concurrency.EdtExecutorService
 import java.awt.Component
@@ -33,11 +34,15 @@ private class CoordinatorWidget(private val project: Project) : StatusBarWidget,
         disposed = true
     }
     override fun getPresentation() = this
-    override fun getText() = connection.status.text
-    override fun getTooltipText() = connection.tooltip()
+    // The followed task, once there is one; a lost connection shows first.
+    private fun task() = project.service<AdaTasks>().status.takeIf { connection.status == ConnectionStatus.CONNECTED }
+    override fun getText() = task()?.text ?: connection.status.text
+    // A tooltip may render HTML, and the task's title is an agent's text.
+    override fun getTooltipText() = task()?.let { tooltipHtml(it.tooltip) } ?: connection.tooltip()
     override fun getAlignment() = Component.CENTER_ALIGNMENT
     override fun getClickConsumer(): Consumer<MouseEvent> = Consumer {
-        widgetClick(connection.status,
+        if (task() != null) ToolWindowManager.getInstance(project).getToolWindow(TOOL_WINDOW_ID)?.activate(null)
+        else widgetClick(connection.status,
             retry = { connection.connect(retryWhenBusy = true) },
             openSettings = { ShowSettingsUtil.getInstance().showSettingsDialog(project, CoordinatorConfigurable::class.java) })
     }

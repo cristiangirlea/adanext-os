@@ -467,7 +467,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			defer requestLog.Close()
 			handler := server.Handler
 			server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				fmt.Fprintln(requestLog, r.Method)
+				fmt.Fprintln(requestLog, r.Method, r.URL.Path)
 				handler.ServeHTTP(w, r)
 			})
 		}

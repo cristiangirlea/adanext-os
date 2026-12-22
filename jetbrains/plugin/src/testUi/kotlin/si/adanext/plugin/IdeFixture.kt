@@ -27,6 +27,8 @@ import com.intellij.ide.starter.runner.Starter
 import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.writeText
@@ -35,6 +37,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.io.TempDir
 import org.kodein.di.DI
 import org.kodein.di.bindSingleton
@@ -189,26 +192,42 @@ abstract class IdeFixture {
         fixture.until(IdeStage.STOPPED) { if (runCatching { client.probeCoordinator() }.getOrNull() == false) 1 else 0 }
     }
 
-    protected fun withCoordinator(requests: Path? = null, control: Path? = null, test: () -> Unit) {
-        val builder = ProcessBuilder(binary("adad"), "-state-dir", location.stateDir, "-name", location.name,
-            "-engine", checkNotNull(System.getenv("ADANEXT_ENGINE")),
-            "-engine-sha256", checkNotNull(System.getenv("ADANEXT_ENGINE_SHA256")))
+    private lateinit var launch: ProcessBuilder
+    private lateinit var coordinator: Process
+
+    protected fun withCoordinator(requests: Path? = null, control: Path? = null, engine: Path? = null, test: () -> Unit) {
+        launch = ProcessBuilder(binary("adad"), "-state-dir", location.stateDir, "-name", location.name,
+            "-engine", engine?.toString() ?: checkNotNull(System.getenv("ADANEXT_ENGINE")),
+            "-engine-sha256", engine?.let(::sha256) ?: checkNotNull(System.getenv("ADANEXT_ENGINE_SHA256")))
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
             .redirectError(ProcessBuilder.Redirect.INHERIT)
-        if (requests != null) builder.environment()["ADANEXT_TEST_REQUEST_LOG"] = requests.toString()
-        if (control != null) builder.environment()["ADANEXT_TEST_CONTROL"] = control.toString()
-        val process = builder.start()
+        if (requests != null) launch.environment()["ADANEXT_TEST_REQUEST_LOG"] = requests.toString()
+        if (control != null) launch.environment()["ADANEXT_TEST_CONTROL"] = control.toString()
+        coordinator = launch.start()
         try {
             fixture.until(IdeStage.READY) { if (client.probeCoordinator()) 1 else 0 }
             test()
         } finally {
-            try {
-                stopFixture()
-            } finally {
-                if (!process.waitFor(5, TimeUnit.SECONDS)) {
-                    process.destroyForcibly()
-                    check(process.waitFor(5, TimeUnit.SECONDS)) { "coordinator fixture still running" }
-                }
+            endCoordinator()
+        }
+    }
+
+    // The same state behind a new process, as after a crash or an update.
+    protected fun restartCoordinator() {
+        endCoordinator()
+        coordinator = launch.start()
+        fixture.until(IdeStage.READY) { if (runCatching { client.probeCoordinator() }.getOrNull() == true) 1 else 0 }
+    }
+
+    private fun sha256(file: Path) = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)))
+
+    private fun endCoordinator() {
+        try {
+            stopFixture()
+        } finally {
+            if (!coordinator.waitFor(5, TimeUnit.SECONDS)) {
+                coordinator.destroyForcibly()
+                check(coordinator.waitFor(5, TimeUnit.SECONDS)) { "coordinator fixture still running" }
             }
         }
     }
@@ -226,6 +245,16 @@ abstract class IdeFixture {
                 Thread.sleep(20)
             }
         }
+    }
+
+    protected fun run(name: String, vararg args: String) {
+        val process = ProcessBuilder(binary(name), *args).inheritIO().start()
+        check(process.waitFor(30, TimeUnit.SECONDS) && process.exitValue() == 0) { "$name failed" }
+    }
+
+    protected fun git(folder: Path, vararg args: String) {
+        val process = ProcessBuilder("git", *args).directory(folder.toFile()).inheritIO().start()
+        check(process.waitFor(30, TimeUnit.SECONDS) && process.exitValue() == 0) { "git ${args.toList()} failed" }
     }
 
     protected fun writeSetting(file: Path, scope: String, path: String) {
@@ -257,4 +286,12 @@ abstract class IdeFixture {
 @Remote("si.adanext.plugin.CoordinatorConnection", plugin = "si.adanext")
 interface ConnectionRef {
     fun `tooltip$adanext_jetbrains_plugin`(): String
+}
+
+internal fun await(failure: String, done: () -> Boolean) {
+    val deadline = ideDeadline()
+    while (!done()) {
+        assertTrue(System.nanoTime() < deadline, failure)
+        Thread.sleep(100)
+    }
 }

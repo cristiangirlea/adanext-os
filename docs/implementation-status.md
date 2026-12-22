@@ -14,7 +14,7 @@ are in `docs/backlog.md`.
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
 | M4c Editor integration | verified | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 (#195), M4c.2 (#199), M4c.3 (#201), M4c.4 (#204) and M4c.5 (#206) merged, the last as #207; verified on `main` at `1d279e8` (2026-12-07), both CI jobs green once #211 fixed the Windows job, evidence below | M4e, the JetBrains plugin |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
-| M4e Editor integration, JetBrains | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-07, #92); M4e.1 the Kotlin client and its build merged (#219, `644d3c0`, 2026-12-08); M4e.2 the plugin and `adad` merged (#222, `8e1beb4`, 2026-12-11); both implemented, neither verified; M4e.3 the tool window and the page written on `m4e/tool-window`, not merged | M4e.4 project actions, then M4e.5 the diff view |
+| M4e Editor integration, JetBrains | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-07, #92); M4e.1 the Kotlin client and its build merged (#219, `644d3c0`, 2026-12-08); M4e.2 the plugin and `adad` merged (#222, `8e1beb4`, 2026-12-11); both implemented, neither verified; M4e.3 the tool window (`m4e/tool-window`) and M4e.4 the project actions (`m4e/project-actions`) and M4e.5 the diff view (`m4e/diff-view`) written, not merged | Their pull requests, then the M4e verification on CI |
 | M5 VMware execution | not started | | Packer and VM storage location, see below |
 | M6 Resume intelligence | in progress | Recent work preview (#225, part of #131) | The remaining citation checks in `docs/backlog.md` (#133) |
 | M7 Review and integration | not started | The export's secret scan in `docs/backlog.md` (#130, decisions log, 2026-11-06) | |
@@ -2966,6 +2966,46 @@ count as a known zero or be left out of totals.
     the probe's script is in the tests and never in the `.zip`. The test build of `adad` can hold one
     request and list its open event streams (`ADANEXT_TEST_CONTROL`), so a late answer and a stream
     left behind are seen rather than timed.
+- **2026-12-21, M4e.4: how the IDE's actions work (#92).**
+  - **The pickers** are the IDE's own chooser popups: type to filter, Escape to leave. The task pick
+    preselects nothing, so Enter alone starts or cancels nothing; the mode pick preselects readonly.
+    On Linux an opened popup is sent an empty text input, which the IDE's filter answers by selecting
+    the first row; the plugin takes that selection back.
+  - **The second question for yolo** has Cancel as its default button.
+  - **One dispatcher per project** serves the actions and the followed task, apart from the panel's,
+    so they work with the tool window closed or without the embedded browser.
+  - **The folder popup** lists the project's content roots on the local file system. A root whose
+    path starts with two separators (a share, WSL among them) is never listed.
+  - **The status bar** shows the followed task while `adad` is connected, where a click opens the
+    tool window; without a followed task or a connection it stays M4e.2's.
+  - **Text from an agent** (a task's title) is shown as inert text: control and format characters as
+    `<U+XXXX>`, and markup escaped wherever the IDE would render it.
+  - **Threads.** No action waits on the IDE's event thread, and the page's messages never wait on
+    `adad`: a followed task's earlier stream is closed on the follower's own thread. A popup or
+    dialog that fails to open answers "nothing chosen", so the action that asked never waits.
+  - **The tests' view of the actions** goes further than the page's probe (M4e.3): it runs an
+    action by its id, reads the open popup and the notices, and presses a modal's button by its
+    text. It ships in the `.zip` like the probe and, like it, exists only while the IDE runs in its
+    own integration-test mode (`idea.is.integration.test`); a shipped IDE never has it. So does a
+    clock offset for the panel's folder choices, which lets the tests see a choice expire.
+- **2026-12-21, M4e.5: the diff view's sides (#92).**
+  - **Read before the view opens.** Each side is read in full, four files at a time, and the view
+    opens on bytes in memory. Reading stops at the first group of four files that takes what is
+    kept past 64 MiB; the remaining files are named. The sides' documents are built off the IDE's
+    event thread, and only the view opens there.
+  - **Nothing on disk.** The IDE takes a file's type from its name alone, and no path on disk is
+    read or written: an archive or a type the IDE decompiles, which it would open from a
+    temporary copy, shows as of an unknown type, in memory.
+  - **The view** is the IDE's own, one entry per file, each side read-only.
+  - **A whole set or nothing.** One side answered at a newer commit than asked leaves the whole set
+    unopened, each file named: a deleted file reads only its base, which both attempts share, and
+    would otherwise still open from the attempt the task has left.
+  - **What the IDE test reaches.** It covers the edit, the addition, the deletion, the rename, the
+    binary file, the file over the read limit, a format character in a name, an archive and a class
+    file kept in memory, the followed task's preselection, a refine between two reads, the
+    read-only sides, a submodule and the unchanged checkout. A name with markup, a name that is not
+    UTF-8 and a symbolic link cannot all be written on Windows or macOS, so the IDE test checks them
+    on Linux only, where CI runs it.
 
 - **2026-12-21, a path import accepts a mapped network drive, an import root refuses one (#216).**
   The owner keeps the difference.
