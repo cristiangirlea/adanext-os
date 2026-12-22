@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated 2026-12-19. Statuses: not started, in progress, implemented (code merged), verified
+Updated 2026-12-21. Statuses: not started, in progress, implemented (code merged), verified
 (evidence below names the revision, commands and results). The plan is `docs/plan.md`; the slices
 are in `docs/backlog.md`.
 
@@ -14,7 +14,7 @@ are in `docs/backlog.md`.
 | M4b Web access | in progress | Nine slices in `docs/backlog.md` (decisions log, 2026-11-23); M4b.2 accounts, credentials and sessions merged (#155); M4b.3 the TLS listener from files merged (#159; decisions log, 2026-11-24, M4b.3's listener details); M4b.4 the browser UI merged (#162; decisions log, 2026-11-25, M4b.4's browser shell); M4b.5 membership, permission decisions and the owner's stop merged (#165; decisions log, 2026-11-25, M4b.5: what needs a permission decision); M4b.7 import roots and the chooser merged (#168; decisions log, 2026-11-26, M4b.7: import roots and the race the chooser accepts); M4b.8 certificates through DNS-01 merged (#181; decisions log, 2026-12-01, M4b.8's issuance details); M4b.1's boundary chosen by the owner, an OS account per user (decisions log, 2026-11-24) | M4b.1's account and Linux probes wait for the owner's scratch accounts and a Linux machine (owner action 16); evidence from a second computer (decisions log, 2026-10-13) |
 | M4c Editor integration | verified | Five slices in `docs/backlog.md` (decisions log, 2026-12-04, #91); M4c.1 (#195), M4c.2 (#199), M4c.3 (#201), M4c.4 (#204) and M4c.5 (#206) merged, the last as #207; verified on `main` at `1d279e8` (2026-12-07), both CI jobs green once #211 fixed the Windows job, evidence below | M4e, the JetBrains plugin |
 | M4d Headless server | not started | `docs/backlog.md` (#147) | After M4b; behind an access proxy first; its own gate (decisions log, 2026-11-23) |
-| M4e Editor integration, JetBrains | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-07, #92); M4e.1 the Kotlin client and its build merged (#219, `644d3c0`, 2026-12-08); M4e.2 the plugin and `adad` merged (#222, `8e1beb4`, 2026-12-11); both implemented, neither verified | #232: the Windows IDE startup timeouts in Windows CI; then M4e.3 the tool window and the page |
+| M4e Editor integration, JetBrains | in progress | Five slices in `docs/backlog.md` (decisions log, 2026-12-07, #92); M4e.1 the Kotlin client and its build merged (#219, `644d3c0`, 2026-12-08); M4e.2 the plugin and `adad` merged (#222, `8e1beb4`, 2026-12-11); both implemented, neither verified; M4e.3 the tool window and the page written on `m4e/tool-window`, not merged | M4e.4 project actions, then M4e.5 the diff view |
 | M5 VMware execution | not started | | Packer and VM storage location, see below |
 | M6 Resume intelligence | in progress | Recent work preview (#225, part of #131) | The remaining citation checks in `docs/backlog.md` (#133) |
 | M7 Review and integration | not started | The export's secret scan in `docs/backlog.md` (#130, decisions log, 2026-11-06) | |
@@ -2939,6 +2939,33 @@ count as a known zero or be left out of totals.
   its migration takes 0018, the next free number, since 0014 to 0017 shipped meanwhile.
   Reason: useful visibility now, without inventing provider billing or importing unrelated run
   records.
+- **2026-12-21, M4e.3: how the tool window holds the page (#92).**
+  - **The origin** is `https://ada-panel.invalid`: a secure context, on a reserved name that never
+    resolves. The plugin answers a GET of a bundled file there and cancels every other request, so
+    the page has no network even without its policy. The policy is M4c.3's and is sent twice, as the
+    page's `<meta>` and as a header, under a new nonce at each load.
+    - WebSockets do not pass through the browser's resource handler; the page's policy alone refuses
+      them (no `connect-src`).
+  - **The bridge.** The page finds the plugin by a query function of its own name, `adanextQuery`,
+    where VS Code gives `acquireVsCodeApi`. The browser puts that function in every frame it holds,
+    so the plugin checks each message's sender: the top document at the page's exact address.
+  - **Order.** The page's messages are read in the order it sent them. A subscription, its end and a
+    reload's cleanup run one at a time, so none overtakes another; the other calls run beside them.
+    Both pages of a reload number their calls from 1, so the page names itself in `loaded` (a
+    random id) and the plugin puts that name on each answer; the page drops an answer named for
+    another. That holds whatever the order in which the browser reports a navigation and the page's
+    messages, which the plugin does not rely on. VS Code's panel names no page, and
+    the page takes its answers as they come. A closed panel's calls still queued never reach `adad`.
+  - **Untrusted projects** are refused what M4c.3 lists, with trust read at each call: trusting the
+    project takes effect without a reload.
+  - **Ubuntu 24.04** refuses the user namespaces that the sandbox of the IDE's browser needs, unless a
+    profile allows them. The IDE then suspends its browser: the tool window shows its notice, "Embedded
+    Browser is suspended", with a button to enable it. The plugin adds nothing and never turns the
+    sandbox off. CI allows the namespaces on its Linux machine, so the tests run with the sandbox on.
+  - **The tests' view of the page** exists only while the IDE runs in its own integration-test mode;
+    the probe's script is in the tests and never in the `.zip`. The test build of `adad` can hold one
+    request and list its open event streams (`ADANEXT_TEST_CONTROL`), so a late answer and a stream
+    left behind are seen rather than timed.
 
 - **2026-12-21, a path import accepts a mapped network drive, an import root refuses one (#216).**
   The owner keeps the difference.

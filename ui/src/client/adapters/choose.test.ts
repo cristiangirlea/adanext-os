@@ -4,10 +4,11 @@ import { chooseClient } from "./choose";
 
 // The page's choice of adapter: the editor's webview first, then the desktop's bridge, else HTTPS.
 
-const globals = globalThis as { acquireVsCodeApi?: unknown };
+const globals = globalThis as { acquireVsCodeApi?: unknown; adanextQuery?: unknown };
 
 afterEach(() => {
   delete globals.acquireVsCodeApi;
+  delete globals.adanextQuery;
   delete window.ada;
 });
 
@@ -17,7 +18,12 @@ describe("the choice of adapter", () => {
     globals.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(m) });
     window.ada = {} as BridgeApi;
     expect(chooseClient().channel).toBe("editor");
-    expect(posted).toEqual([{ type: "loaded" }]);
+    expect(posted).toEqual([{ type: "loaded", page: expect.any(String) }]);
+  });
+
+  it("is the editor's inside a JetBrains IDE's panel", () => {
+    globals.adanextQuery = () => {};
+    expect(chooseClient().channel).toBe("editor");
   });
 
   it("is the desktop's with the preload bridge", () => {

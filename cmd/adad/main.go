@@ -457,6 +457,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	execution.Listener = web
 	server := &http.Server{Handler: api.New(s, hub, func(*http.Request) (string, error) { return ownerAccount, nil }, execution), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 1 << 20, IdleTimeout: 60 * time.Second}
 	if testEngineFlag {
+		server.Handler = testControl(server.Handler)
 		if path := os.Getenv("ADANEXT_TEST_REQUEST_LOG"); path != "" {
 			requestLog, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 			if err != nil {

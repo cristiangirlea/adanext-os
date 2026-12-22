@@ -116,6 +116,11 @@ jobs:
       - name: Test virtual display
         if: needs.changes.outputs.code == 'true' && matrix.os == 'ubuntu-latest'
         run: sudo apt-get update && sudo apt-get install -y xvfb
+      # Ubuntu refuses the user namespaces of the IDE's browser sandbox, and the IDE then suspends its
+      # browser. Allowed on this throwaway machine, the tests run the browser with its sandbox on.
+      - name: User namespaces for the IDE's browser sandbox
+        if: needs.changes.outputs.code == 'true' && matrix.os == 'ubuntu-latest'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # The extension's host tests download the pinned VS Code; keep it between runs.
       - name: VS Code for the extension's host tests
         if: needs.changes.outputs.code == 'true'

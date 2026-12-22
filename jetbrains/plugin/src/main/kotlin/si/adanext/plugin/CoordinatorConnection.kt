@@ -46,9 +46,7 @@ class CoordinatorConnection {
 
     internal fun tooltip(): String = connector.tooltip()
 
-    internal fun connect(retryWhenBusy: Boolean = false) {
-        connector.connect(retryWhenBusy)
-    }
+    internal fun connect(retryWhenBusy: Boolean = false): CompletableFuture<ConnectionStatus> = connector.connect(retryWhenBusy)
 }
 
 // One attempt at a time; the product mode is read first, so a remote role never probes or launches.

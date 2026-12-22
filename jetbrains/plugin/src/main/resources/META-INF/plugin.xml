@@ -2,11 +2,12 @@
   <id>si.adanext</id>
   <name>AdaNext OS</name>
   <vendor>AdaNext</vendor>
-  <description>Shows the connection status of the local AdaNext coordinator and starts it from an application-level path.</description>
+  <description>Shows Ada, the AdaNext workspace, in a tool window, with the connection status of the local coordinator, which it starts from an application-level path.</description>
   <depends>com.intellij.modules.platform</depends>
   <extensions defaultExtensionNs="com.intellij">
     <postStartupActivity implementation="si.adanext.plugin.ConnectOnProjectOpen"/>
     <statusBarWidgetFactory id="AdaCoordinator" implementation="si.adanext.plugin.CoordinatorWidgetFactory"/>
+    <toolWindow id="Ada" anchor="right" icon="/icons/ada.svg" factoryClass="si.adanext.plugin.AdaToolWindowFactory"/>
     <applicationConfigurable id="si.adanext.coordinator" displayName="Ada"
                              instance="si.adanext.plugin.CoordinatorConfigurable"/>
   </extensions>

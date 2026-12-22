@@ -17,7 +17,7 @@ const banned = [
   { name: "XMLHttpRequest", pattern: /\bXMLHttpRequest\b/ },
   { name: "navigator.credentials", pattern: /\bnavigator\s*\.\s*credentials\b|\bPublicKeyCredential\b/ },
   { name: "the ada global by name", pattern: /["'`]ada["'`]\s*in\b/ },
-  { name: "the editor's webview API", pattern: /\bacquireVsCodeApi\b|\bpostMessage\b/ },
+  { name: "the editor's webview API", pattern: /\bacquireVsCodeApi\b|\badanextQuery\b|\bpostMessage\b/ },
 ];
 
 describe("browser boundary", () => {
