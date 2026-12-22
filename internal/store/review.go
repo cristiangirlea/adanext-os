@@ -345,14 +345,18 @@ func (r ReviewState) CheckRefine(user string, revision int64, acknowledged, remo
 // RecordAgentCommit records the commit Ada made of an ended attempt's remaining changes; a
 // commit already recorded is kept.
 func (s *Store) RecordAgentCommit(ctx context.Context, attemptID, commit string) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE workspaces SET tested_commit=? WHERE attempt=? AND tested_commit=''", commit, attemptID)
-	return err
+	return s.write(ctx, "", func(tx *Tx) error {
+		_, err := tx.tx.ExecContext(ctx, "UPDATE workspaces SET tested_commit=? WHERE attempt=? AND tested_commit=''", commit, attemptID)
+		return err
+	})
 }
 
 // MarkWorktreeRemoved records that an attempt's worktree and its admin directory are gone.
 func (s *Store) MarkWorktreeRemoved(ctx context.Context, attemptID string) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE workspaces SET removed=COALESCE(removed,?) WHERE attempt=?", now(), attemptID)
-	return err
+	return s.write(ctx, "", func(tx *Tx) error {
+		_, err := tx.tx.ExecContext(ctx, "UPDATE workspaces SET removed=COALESCE(removed,?) WHERE attempt=?", now(), attemptID)
+		return err
+	})
 }
 
 // RecoverEndedAttempt moves an ended attempt whose worktree no longer matches what Ada recorded to

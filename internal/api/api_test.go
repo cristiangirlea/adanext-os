@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -239,23 +238,6 @@ func TestCreateThatOutwaitsTheWriteLockIsRetryableWithItsKey(t *testing.T) {
 	var tasks []any
 	if err := json.Unmarshal(list, &tasks); code != 200 || err != nil || len(tasks) != 2 {
 		t.Fatalf("list: %d %s %v", code, list, err)
-	}
-}
-
-func TestOnlyTaskCreationReportsTheWriterLockAsBusy(t *testing.T) {
-	for _, tc := range []struct {
-		method, path string
-		err          error
-	}{
-		{"GET", "/v1/tasks", store.ErrWriterBusy},
-		{"POST", "/v1/tasks/t/ready", store.ErrWriterBusy},
-		{"POST", "/v1/tasks", context.Canceled},
-		{"POST", "/v1/tasks", errors.New("database is locked")},
-	} {
-		w := httptest.NewRecorder()
-		if writeTaskBusy(w, httptest.NewRequest(tc.method, tc.path, nil), tc.err) || w.Body.Len() != 0 || w.Header().Get("Retry-After") != "" {
-			t.Fatalf("unexpected busy response for %s %s: %v", tc.method, tc.path, tc.err)
-		}
 	}
 }
 

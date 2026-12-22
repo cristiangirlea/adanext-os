@@ -26,6 +26,7 @@ type fakeReviewer struct {
 	calls    []string
 	commitFn func() (string, error)
 	verifyFn func() error
+	removeFn func()
 }
 
 func (f *fakeReviewer) record(call string) {
@@ -77,6 +78,9 @@ func (f *fakeReviewer) VerifyClone(_, _ string) error {
 
 func (f *fakeReviewer) RemoveWorktree(_, attempt string) error {
 	f.record("remove " + attempt)
+	if f.removeFn != nil {
+		f.removeFn()
+	}
 	return nil
 }
 
