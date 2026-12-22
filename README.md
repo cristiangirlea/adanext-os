@@ -106,9 +106,10 @@ machine details and local paths leave the docs.
 The browser interface (M4b) connects to a coordinator configured for network access; browser
 import chooses from the coordinator's configured import roots. Not there yet: tasks that run for
 a user other than the owner (M4b.6), and M4b's evidence, from a second computer among others
-(M4b.9). The VS Code extension (M4c) is verified, the JetBrains plugin (M4e) is being
-built, and resume intelligence (M6) has started with the Recent work preview. Agents run locally
-only: VMware execution (M5), integration (M7) and installer packages (M9) are planned milestones.
+(M4b.9). The VS Code extension (M4c) and the JetBrains plugin (M4e) are verified; both are built
+from source and not published. Resume intelligence (M6) has started with the Recent work preview.
+Agents run locally only: VMware execution (M5), integration (M7) and installer packages (M9) are
+planned milestones.
 
 Ada starts the pinned engine as `hrn exec --protocol v1`, never whichever `hrn` is on your PATH;
 use the verified binary in `.engine/`.
