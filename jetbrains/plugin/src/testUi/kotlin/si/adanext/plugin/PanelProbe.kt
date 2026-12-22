@@ -10,8 +10,6 @@ internal val probeSource = """(function () {
   var violations = [];
   document.addEventListener("securitypolicyviolation", function (e) { violations.push(e.violatedDirective + " " + e.blockedURI); });
   var next = 1000000000;
-  // Which load of the page this is.
-  var page = String(performance.timeOrigin);
   var waiting = {};
   function answer(d, extra) { post(Object.assign({ type: "probe", ref: d.ref }, extra)); }
   function image(url) {
@@ -37,10 +35,10 @@ internal val probeSource = """(function () {
       waiting[id] = d.ref;
       post({ type: "call", id: id, method: d.method, args: d.args });
     } else if (d.type === "result" && d.id > 1000000000) {
-      if (waiting[d.id] === undefined) return post({ type: "probe", kind: "stray", page: page, id: d.id });
+      if (waiting[d.id] === undefined) return post({ type: "probe", kind: "stray", id: d.id, named: d.page });
       var ref = waiting[d.id];
       delete waiting[d.id];
-      post({ type: "probe", ref: ref, result: d.result });
+      post({ type: "probe", ref: ref, result: d.result, named: d.page });
     } else if (d.type === "event" && /^(probe|late)-/.test(d.subId)) {
       // An old page's event can still arrive until the plugin reads this page's first message: its
       // subscription id is unknown here, so the page ignores it.
@@ -91,5 +89,5 @@ internal val probeSource = """(function () {
       });
     }
   });
-  post({ type: "probe", kind: "loaded", page: page });
+  post({ type: "probe", kind: "loaded" });
 })();"""

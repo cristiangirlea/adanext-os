@@ -31,13 +31,9 @@ import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
-import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.time.Duration.Companion.minutes
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -129,7 +125,6 @@ abstract class IdeFixture {
                 assertEquals(ideHome.toRealPath(), role.ide.installationPath.toRealPath())
                 PluginConfigurator(role).installPluginFromPath(Path.of(checkNotNull(System.getProperty("path.to.build.plugin"))))
                 if (setting != null) writeSetting(role.paths.configDir.resolve("options/adanext.xml"), "application", setting)
-                writeTrialTabShown(role.paths.configDir.resolve("options/other.xml"), ideHome)
             }
             // A stored answer: the IDE opens the project in its safe mode without asking.
             if (!trusted) writeUntrusted(context.paths.configDir.resolve("options/trusted-paths.xml"), context.resolvedProjectHome)
@@ -138,6 +133,11 @@ abstract class IdeFixture {
                     withXmx(1024)
                     if (trusted) addSystemProperty("idea.trust.all.projects", true)
                     addSystemProperty("ide.show.tips.on.startup.default.value", false)
+                    // What a first start brings would interrupt a test. For a new user the IDE starts its
+                    // trial, which loads dozens of plugins and opens a page that takes the focus; settings
+                    // brought along prevent it. To their owner it then offers a tour, in a dialog that waits.
+                    addSystemProperty("intellij.config.imported.in.current.session", true)
+                    addSystemProperty("ide.experimental.ui.onboarding", false)
                 }
             }
             val result = context.runIdeWithDriver(runTimeout = 5.minutes).useDriverAndCloseIde { test() }
@@ -266,21 +266,6 @@ abstract class IdeFixture {
                 <option name="coordinatorPath" value="$escaped" />
               </component>
             </$scope>
-        """.trimIndent())
-    }
-
-    // A new IDE opens a tab about its trial once, a web page that takes the focus as it loads and so
-    // closes an open popup. The IDE's own record says it was shown.
-    private fun writeTrialTabShown(file: Path, ideHome: Path) {
-        check(!file.exists()) { "the IDE's properties are already written: $file" }
-        val product = Json.parseToJsonElement(ideHome.resolve("product-info.json").readText()).jsonObject
-        val version = product.getValue("version").jsonPrimitive.content.split('.').take(2).joinToString(".")
-        val shown = "${product.getValue("productCode").jsonPrimitive.content}-$version"
-        Files.createDirectories(file.parent)
-        file.writeText("""
-            <application>
-              <component name="PropertyService"><![CDATA[{"keyToStringList": {"trial.active.editor.tab.shown.versions": ["$shown"]}}]]></component>
-            </application>
         """.trimIndent())
     }
 

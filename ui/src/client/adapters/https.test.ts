@@ -125,7 +125,7 @@ describe("the HTTPS adapter's requests", () => {
     expect(ended).toBe(1);
   });
 
-  it("sends Ada-Poll: 1 on the account poll only, and hands back the account's notices", async () => {
+  it("sends Ada-Poll: 1 on the account poll, not on the account read, and hands back the account's notices", async () => {
     const adad = new FakeAdad();
     adad.signedIn = { id: "local", name: "owner", owner: true, password_allowed: false };
     adad.accountNotices = [{ id: "n1", kind: "renewal_failed", at: "2026-12-01T08:00:00Z", step: "validation", next_retry: "2026-12-01T09:00:00Z", message: "validation failed" }];
@@ -137,6 +137,18 @@ describe("the HTTPS adapter's requests", () => {
     expect(plain!.headers["ada-poll"]).toBeUndefined();
     expect(poll).toMatchObject({ method: "GET", url: "/v1/account" });
     expect(poll!.headers["ada-poll"]).toBe("1");
+  });
+
+  it("sends every read as a poll, so only a change or the person's own account read counts as a use", async () => {
+    const adad = new FakeAdad([makeTask({ id: "t1" })]);
+    const https = client(adad);
+    await https.listTasks();
+    await https.getTask("t1");
+    await https.checks("t1");
+    await https.ready("t1", 0);
+    await https.account().catch(() => {});
+    await https.findings("t1");
+    expect(adad.requests.map((r) => r.headers["ada-poll"])).toEqual(["1", "1", "1", undefined, undefined, "1"]);
   });
 
   it("reads a check log as text with adad's truncation mark", async () => {

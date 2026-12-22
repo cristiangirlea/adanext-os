@@ -74,19 +74,12 @@ func newNetFixture(t *testing.T, change ...func(*Execution)) *netFixture {
 	return f
 }
 
-// newColdNetFixture is newNetFixture as a coordinator first starts: nothing hashed yet.
-func newColdNetFixture(t *testing.T, change ...func(*Execution)) *netFixture {
-	t.Helper()
-	ctx := context.Background()
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "store.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
+// ownerWithAttempt is the owner account "local" with a project, a task and a running attempt.
+var ownerWithAttempt = seededStore{seed: func(ctx context.Context, s *store.Store) error {
 	if err := s.CreateUser(ctx, "local", "Local"); err != nil {
-		t.Fatal(err)
+		return err
 	}
-	_, err = s.Do(ctx, "local", "seed", "seed", nil, func(tx *store.Tx) ([]byte, error) {
+	_, err := s.Do(ctx, "local", "seed", "seed", nil, func(tx *store.Tx) ([]byte, error) {
 		for _, q := range []string{
 			"INSERT INTO projects(id,name,source_path,created) VALUES('p','p','p','now')",
 			"INSERT INTO project_members(project,user,role,added) VALUES('p','local','owner','now')",
@@ -99,9 +92,13 @@ func newColdNetFixture(t *testing.T, change ...func(*Execution)) *netFixture {
 		}
 		return []byte("ok"), nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	return err
+}}
+
+// newColdNetFixture is newNetFixture as a coordinator first starts: nothing hashed yet.
+func newColdNetFixture(t *testing.T, change ...func(*Execution)) *netFixture {
+	t.Helper()
+	s := ownerWithAttempt.open(t, filepath.Join(t.TempDir(), "store.db"))
 	hub := NewHub()
 	hub.PollInterval = 5 * time.Millisecond
 	hub.HeartbeatInterval = 5 * time.Millisecond

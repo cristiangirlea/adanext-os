@@ -1076,6 +1076,13 @@ Broken into slices when M2 is done, from `docs/plan.md` sections 3 to 6.
   desktop in server mode on Windows and Linux (macOS at the real-Mac gate), a second user with
   their own provider sign-in, account creation refused through the owner's HTTPS session,
   reconnect, and a reboot without replaying an abandoned attempt.
+- **The adanext.si page (#22):** a static page on what AdaNext OS is, its three forms, how a task
+  goes from import to acceptance (`adad`, the task form and its checks, the review), and a recorded
+  run with its screenshots (the M4.5 Windows record), every status as the README states it. It
+  lives with the site's other static pages, in the site's own repository, and the home page's
+  AdaNext OS card links to it. Nothing runs on adanext.si for it (decisions log, 2026-10-13); the
+  owner deploys the site. When the README's status changes, the page follows. Downloads and the
+  documentation stay with M9.
 - **M5 VMware execution:** Packer template, guest service, isolated network, guest login, previews,
   recovery. Images carry the compatibility manifest of #10, naming the source commit and the
   built artifact's SHA-256; the `adanext-images` build inspects the binaries inside the artifact

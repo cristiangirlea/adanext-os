@@ -83,6 +83,7 @@ func withEngine(runner *recordingRunner) func(*Execution) {
 }
 
 func TestATaskIsBoundToASnapshotOfItsOwnProject(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	project := p.importRepo(t, "alice", "import", newRepo(t))
 	snapshot := p.snapshotOf(t, "snap", project.ID)
@@ -107,6 +108,7 @@ func TestATaskIsBoundToASnapshotOfItsOwnProject(t *testing.T) {
 }
 
 func TestStartingAnImportedProjectsTaskNeedsASnapshotWithACommit(t *testing.T) {
+	t.Parallel()
 	runner := &recordingRunner{}
 	p := newProjectsFixture(t, withEngine(runner))
 	project := p.importRepo(t, "alice", "import", newRepo(t))

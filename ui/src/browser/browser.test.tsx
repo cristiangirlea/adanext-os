@@ -52,6 +52,68 @@ async function signInWithPassword(a: FakeAdad, name = "sam") {
   fireEvent.click(screen.getByRole("button", { name: "Sign in with the password" }));
 }
 
+describe("what keeps the session from idling out", () => {
+  const minute = 60_000;
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  // An EventSource sends no header of ours; adad never counts one.
+  const uses = (a: FakeAdad) => a.requests.filter((r) => r.headers["ada-poll"] !== "1" && !r.url.includes("/events")).map((r) => `${r.method} ${r.url}`);
+  async function open(a: FakeAdad) {
+    a.signedIn = sam;
+    browser(a);
+    await wait(100);
+    expect(uses(a)).toEqual(["GET /v1/account"]);
+    a.requests.length = 0;
+  }
+
+  it("is no read of a page nobody is at: its running task's, those after the task ends, its stream's", async () => {
+    const a = adad();
+    a.tasks[0]!.state = "running";
+    await open(a);
+    fireEvent.click(screen.getByText("sam's task"));
+    await wait(10_000);
+    a.tasks = [{ ...a.tasks[0]!, state: "awaiting_review", revision: 9 }];
+    await wait(10_000);
+    expect(a.requests.filter((r) => r.url === "/v1/tasks/t1").length).toBeGreaterThanOrEqual(5);
+    a.sources.at(-1)!.fail();
+    await wait(10 * minute);
+    expect(uses(a)).toEqual([]);
+  });
+
+  it.each(["pointerdown", "keydown", "click", "wheel"])("is the person's %s, at most once a minute, for an account that is not the owner's too", async (input) => {
+    const a = adad();
+    a.tasks = [];
+    await open(a);
+    await wait(minute);
+    for (let i = 0; i < 5; i++) fireEvent(window, new Event(input));
+    await wait(minute / 2);
+    fireEvent(window, new Event(input));
+    await wait(minute * 5);
+    expect(uses(a)).toEqual(["GET /v1/account"]);
+    fireEvent(window, new Event(input));
+    await wait(100);
+    expect(uses(a)).toEqual(["GET /v1/account", "GET /v1/account"]);
+  });
+
+  it("is sent again on the next action when adad did not get it", async () => {
+    const a = adad();
+    a.tasks = [];
+    await open(a);
+    await wait(minute);
+    a.refusals["GET /v1/account"] = { status: 503, body: { error: "unavailable", message: "try again" } };
+    fireEvent(window, new Event("keydown"));
+    await wait(100);
+    delete a.refusals["GET /v1/account"];
+    fireEvent(window, new Event("keydown"));
+    await wait(100);
+    expect(uses(a)).toHaveLength(2);
+  });
+});
+
 describe("signing in from a browser", () => {
   it("asks for the account first and shows the sign-in page without a session", async () => {
     const a = adad();

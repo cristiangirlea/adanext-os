@@ -132,6 +132,7 @@ func TestAStartRecordsItsTurnAndTimeLimits(t *testing.T) {
 }
 
 func TestTheTaskShowsTheProviderConfigurationItsSnapshotHolds(t *testing.T) {
+	t.Parallel()
 	p := newProjectsFixture(t)
 	dir := canonicalTemp(t)
 	runGit(t, dir, "init", "-q")

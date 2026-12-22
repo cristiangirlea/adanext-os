@@ -39,11 +39,14 @@ internal class ProbedPanel(private val panels: PanelsRef, private val toolWindow
     fun replies(): List<JsonObject> = Json.parseToJsonElement(panels.repliesForTest()).jsonArray.map { it.jsonObject }
     fun loads() = replies().count { it["kind"] == JsonPrimitive("loaded") }
 
-    // An answer that reached the page that asked, before it was gone, is no stray.
+    // The page drops an answer that names another page, so one owed to the page before a reload may
+    // still arrive. A stray is one it would take: it names the page shown now, or none.
     fun assertNoStrays() {
-        val replies = replies()
-        val page = replies.last { it["kind"] == JsonPrimitive("loaded") }["page"]
-        assertEquals(emptyList<JsonObject>(), replies.filter { it["kind"] == JsonPrimitive("stray") && it.getOrDefault("page", page) == page })
+        val page = checkNotNull(ask("probe-call") {
+            put("method", "listTasks")
+            put("args", JsonArray(emptyList()))
+        }["named"]) { "an answer named no page" }
+        assertEquals(emptyList<JsonObject>(), replies().filter { it["kind"] == JsonPrimitive("stray") && it.getOrDefault("named", page) == page })
     }
 
     fun send(type: String, fields: JsonObjectBuilder.() -> Unit = {}): JsonPrimitive {

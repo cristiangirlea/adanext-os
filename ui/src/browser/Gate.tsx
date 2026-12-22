@@ -17,6 +17,11 @@ import { SignIn } from "./SignIn";
 // actions that end this session, end the same way. The workspace is unmounted first, so none of
 // its controls can send anything while the new page loads.
 
+// What a person does to the page. Their account read, at most once every useMs, is what keeps the
+// session from idling out: adad counts none of the page's other reads.
+const inputs = ["pointerdown", "keydown", "click", "wheel"];
+const useMs = 60_000;
+
 type State = { kind: "retired" } | { kind: "loading" } | { kind: "failed"; error: Shown } | { kind: "signed-out"; page: "sign-in" | "enroll" } | { kind: "signed-in"; account: SignedInAccount };
 
 export function Root({ client }: { client: AdaClient }) {
@@ -53,10 +58,12 @@ export function Gate({ client }: { client: AdaClient }) {
   useEffect(() => {
     let mounted = true;
     let checking = false;
+    let used = Date.now();
     const recheck = () => {
       const held = current.current;
       if (held === null || checking || document.visibilityState === "hidden") return;
       checking = true;
+      used = Date.now();
       client.account().then(
         (account) => {
           checking = false;
@@ -64,14 +71,20 @@ export function Gate({ client }: { client: AdaClient }) {
         },
         (e: unknown) => {
           checking = false;
+          used = 0;
           if (mounted && current.current === held && signedOut(e)) reload();
         },
       );
     };
+    const acted = () => {
+      if (Math.abs(Date.now() - used) >= useMs) recheck();
+    };
+    for (const input of inputs) window.addEventListener(input, acted, { capture: true, passive: true });
     window.addEventListener("focus", recheck);
     document.addEventListener("visibilitychange", recheck);
     return () => {
       mounted = false;
+      for (const input of inputs) window.removeEventListener(input, acted, { capture: true });
       window.removeEventListener("focus", recheck);
       document.removeEventListener("visibilitychange", recheck);
     };

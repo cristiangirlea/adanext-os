@@ -738,6 +738,7 @@ export interface AdaClient {
   readonly channel: Channel;
   projects(): Promise<ProjectSummary[]>;
   // The network channel's own routes: the desktop answers them with network_only.
+  // This read says the person is there: it alone extends the session's idle time.
   account(): Promise<SignedInAccount>;
   // The same read for the background poll: it leaves the session's idle time alone.
   pollAccount(): Promise<SignedInAccount>;
