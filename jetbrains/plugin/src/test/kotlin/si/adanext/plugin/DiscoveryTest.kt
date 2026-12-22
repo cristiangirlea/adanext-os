@@ -4,12 +4,15 @@ import com.intellij.openapi.components.RoamingType
 import com.intellij.openapi.components.State
 import com.intellij.openapi.diagnostic.DefaultLogger
 import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.openapi.wm.StatusBar
+import com.intellij.openapi.wm.StatusBarWidget
 import com.intellij.platform.runtime.product.ProductMode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import si.adanext.client.EndpointAuthenticationError
+import java.lang.reflect.Proxy
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -202,6 +205,54 @@ class DiscoveryTest {
             widgetOpened(status) { connects++ }
             assertEquals(if (status == ConnectionStatus.CHECKING) 1 else 0, connects, status.name)
         }
+    }
+
+    private class RecordingStatusBar {
+        val registered = mutableMapOf<String, StatusBarWidget>()
+        val updates = mutableListOf<String>()
+        val bar = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(StatusBar::class.java)) { _, method, arguments ->
+            when (method.name) {
+                "getWidget" -> registered[arguments.single() as String]
+                "updateWidget" -> updates.add(arguments.single() as String).let { null }
+                else -> error("unexpected call ${method.name}")
+            }
+        } as StatusBar
+    }
+
+    private fun widget(id: String) = object : StatusBarWidget {
+        override fun ID() = id
+    }
+
+    @Test
+    fun `a widget refreshes once when the status bar has registered it`() {
+        val statusBar = RecordingStatusBar()
+        val waiting = ArrayDeque<Runnable>()
+        val ours = widget(WIDGET_ID)
+        refreshOnceAdded(ours, statusBar.bar, { false }) { waiting += it }
+
+        statusBar.registered["another"] = widget("another")
+        waiting.removeFirst().run()
+        assertEquals(emptyList<String>(), statusBar.updates)
+
+        statusBar.registered[WIDGET_ID] = ours
+        waiting.removeFirst().run()
+        assertEquals(listOf(WIDGET_ID), statusBar.updates)
+        assertEquals(0, waiting.size)
+    }
+
+    @Test
+    fun `a disposed widget stops waiting for the status bar`() {
+        val statusBar = RecordingStatusBar()
+        val waiting = ArrayDeque<Runnable>()
+        var disposed = false
+        refreshOnceAdded(widget(WIDGET_ID), statusBar.bar, { disposed }) { waiting += it }
+        waiting.removeFirst().run()
+        assertEquals(1, waiting.size)
+
+        disposed = true
+        waiting.removeFirst().run()
+        assertEquals(0, waiting.size)
+        assertEquals(emptyList<String>(), statusBar.updates)
     }
 
     @Test
