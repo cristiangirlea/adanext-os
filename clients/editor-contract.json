@@ -144,6 +144,14 @@
           "request": {"method": "GET", "path": "/v1/tasks/t1/files?path=src%2Fa%20b%23%25%20caf%C3%A9.kt&at=base", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
           "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"type": "blob", "text": "old"}},
           "result": {"ok": true, "value": {"type": "blob", "text": "old"}}
+        },
+        {
+          "caller": "a",
+          "method": "files",
+          "args": ["t1", ""],
+          "request": {"method": "GET", "path": "/v1/tasks/t1/files?path=", "headers": {"Accept": "application/json", "Content-Type": null, "If-Match": null, "Idempotency-Key": null}},
+          "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "json": {"type": "tree", "commit": "c1"}},
+          "result": {"ok": true, "value": {"type": "tree", "commit": "c1"}}
         }
       ]
     },

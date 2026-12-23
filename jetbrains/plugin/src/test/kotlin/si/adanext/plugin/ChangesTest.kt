@@ -28,6 +28,8 @@ class ChangesTest {
         val extra: String = "",
         override val followed: String? = null,
         val cancelled: Boolean = false,
+        // The task's agent-changes commit now, which its root folder answers.
+        val newest: String = agent,
     ) : ActionHost, ChangesHost {
         val reads: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val notes = mutableListOf<String>()
@@ -43,8 +45,8 @@ class ChangesTest {
             else -> {
                 val (path, side) = (args[1] as JsonPrimitive).content to if (args.size == 3) "base" else "agent"
                 reads += "$side:$path"
-                val commit = if (side == "base") base else agent
-                files["$side:$path"]?.let { """{"ok":true,"value":{"commit":"$commit",$it}}""" }
+                val commit = if (side == "base") base else newest
+                (files["$side:$path"] ?: """"type":"tree"""".takeIf { path.isEmpty() })?.let { """{"ok":true,"value":{"commit":"$commit",$it}}""" }
                     ?: """{"ok":false,"error":{"code":"not_found","status":404,"message":"no such file"}}"""
             }
         }) as JsonObject
@@ -85,8 +87,10 @@ class ChangesTest {
         assertEquals(listOf("edit" to "edit", "before" to "after", null to "added", "gone" to null), plan.entries.map { it.left?.path to it.right?.path })
         assertArrayEquals(byteArrayOf(0, -1), plan.entries[2].right!!.bytes)
         assertEquals("old" to "new", plan.entries[0].left!!.bytes.decodeToString() to plan.entries[0].right!!.bytes.decodeToString())
-        assertEquals(setOf("base:edit", "agent:edit", "base:before", "agent:after", "agent:added", "base:gone"), host.reads.toSet())
-        assertEquals(6, host.reads.size)
+        // The root folder last, once: it says whether the deleted file's attempt is still the newest.
+        assertEquals(setOf("base:edit", "agent:edit", "base:before", "agent:after", "agent:added", "base:gone"), host.reads.dropLast(1).toSet())
+        assertEquals("agent:", host.reads.last())
+        assertEquals(7, host.reads.size)
     }
 
     @Test
@@ -127,6 +131,54 @@ class ChangesTest {
         val plan = planDiffs(between, host.changes(), direct)
         assertTrue(plan.entries.isEmpty())
         assertEquals(setOf(Skipped("edit", "the task has newer changes"), Skipped("gone", "the task has newer changes")), plan.skipped.toSet())
+    }
+
+    @Test
+    fun `a file a newer attempt removed opens no mixed diff`() {
+        // Not found names no commit. The deleted file was read before, and would open alone.
+        val host = Host(
+            files = mapOf("base:gone" to blob("g"), "base:edit" to blob("old")),
+            changed = "[${file("D", "gone")},${file("M", "edit")},${file("A", "added")}]",
+            newest = "c".repeat(40),
+        )
+        val plan = planDiffs(host, host.changes(), direct)
+        assertTrue(plan.entries.isEmpty())
+        assertEquals(setOf("gone", "edit", "added").map { Skipped(it, "the task has newer changes") }.toSet(), plan.skipped.toSet())
+    }
+
+    @Test
+    fun `deleted files alone open only while their attempt is the newest`() {
+        // Every attempt answers the same base for them.
+        val files = mapOf("base:a" to blob("a"), "base:b" to blob("b"), "agent:c" to blob("c"))
+        val gone = "${file("D", "a")},${file("D", "b")}"
+        val current = Host(files, "[$gone]")
+        assertEquals(listOf("a", "b"), planDiffs(current, current.changes(), direct).entries.map { it.path })
+        assertEquals(1, current.reads.count { it == "agent:" })
+        val replaced = Host(files, "[$gone]", newest = "c".repeat(40))
+        val plan = planDiffs(replaced, replaced.changes(), direct)
+        assertTrue(plan.entries.isEmpty())
+        assertEquals(listOf("a", "b").map { Skipped(it, "the task has newer changes") }, plan.skipped)
+        // When the task cannot be read, only what names its own commit opens.
+        val host = Host(files, "[$gone,${file("A", "c")}]")
+        val unsure = planDiffs(busy(host), host.changes(), direct)
+        assertEquals(listOf("c"), unsure.entries.map { it.path })
+        assertEquals(listOf("a", "b").map { Skipped(it, "the store is busy") }, unsure.skipped)
+    }
+
+    // The task's root folder cannot be read, its files can.
+    private fun busy(host: Host) = object : ActionHost by host {
+        override fun call(method: String, vararg args: JsonElement) =
+            if ((args[1] as JsonPrimitive).content.isNotEmpty()) host.call(method, *args)
+            else Json.parseToJsonElement("""{"ok":false,"error":{"code":"busy","status":503,"message":"the store is busy"}}""") as JsonObject
+    }
+
+    @Test
+    fun `a missing file is not taken for one a newer attempt removed`() {
+        val host = Host(changed = "[${file("A", "added")}]")
+        assertEquals(listOf(Skipped("added", "no such file")), planDiffs(host, host.changes(), direct).skipped)
+        assertEquals(listOf("agent:added", "agent:"), host.reads)
+        // Nor when the task cannot be read.
+        assertEquals(listOf(Skipped("added", "the store is busy")), planDiffs(busy(host), host.changes(), direct).skipped)
     }
 
     @Test
