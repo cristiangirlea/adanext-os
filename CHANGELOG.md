@@ -114,6 +114,11 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   refreshes its session. Nothing was saved, so send it again; for a change, use the same request
   body and `Idempotency-Key`, so that it is never made twice. A passkey sign-in starts over
   (#254, #278).
+- VS Code and the JetBrains plugin no longer show files from an attempt that a refine has replaced.
+  If a refine ends while a task's changes are being read, no file opens and each is named with "the
+  task has newer changes", also when the refine removed the file or the file is a deleted one.
+  VS Code checks a deleted file again when it reads an earlier diff anew, as after a restart
+  (#281, #282).
 
 ## [0.1.0] - 2026-12-01
 
