@@ -3047,7 +3047,10 @@ count as a known zero or be left out of totals.
   so its URI also names the agent-changes commit it was listed with. The side is refused once that
   is no longer the task's newest, in a window that reads an earlier set again too. What a window has
   read stays readable there while it is kept (64 MiB in all), so after a refine a larger set that is
-  still open can show some of its files and refuse others.
+  still open can show some of its files and refuse others. In both editors a file that is not found
+  is checked against the task's root folder, which names the newest commit: a newer attempt may have
+  removed it. The JetBrains plugin, which reads a set once and keeps it in memory, checks its deleted
+  files the same way, once after the whole set is read (#280).
 
 ## Owner actions pending
 

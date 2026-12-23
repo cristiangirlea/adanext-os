@@ -25,13 +25,23 @@ private const val NEWER = "the task has newer changes"
 
 private class Unreadable(message: String) : Exception(message)
 
-private fun readSide(host: ActionHost, task: String, commit: String, path: String, base: Boolean): DiffSide {
-    val args = listOf(task, path) + if (base) listOf("base") else emptyList()
-    val answer = host.call("files", *args.map(::JsonPrimitive).toTypedArray<JsonElement>())
+private fun ActionHost.files(vararg args: String): JsonObject =
+    call("files", *args.map(::JsonPrimitive).toTypedArray<JsonElement>())
+
+// The task moved on to another attempt: a diff never mixes two.
+private fun viewAt(answer: JsonObject, commit: String): JsonObject {
     if (!answer.accepted) throw Unreadable(answer.refusalText)
     val view = answer.child("value") ?: throw Unreadable("adad gave no file")
-    // The task moved on to another attempt: a diff never mixes two.
     if (view.string("commit") != commit) throw Unreadable(NEWER)
+    return view
+}
+
+private fun readSide(host: ActionHost, task: String, commit: String, path: String, base: Boolean): DiffSide {
+    val answer = if (base) host.files(task, path, "base") else host.files(task, path)
+    // A file a newer attempt removed is not found, and that answer names no commit: the root
+    // folder's does.
+    if (!base && (answer.child("error")?.get("status") as? JsonPrimitive)?.intOrNull == 404) viewAt(host.files(task, ""), commit)
+    val view = viewAt(answer, commit)
     if (view.string("type") != "blob") throw Unreadable("not a file there")
     if (view.flag("truncated")) throw Unreadable("over the 1 MiB read limit")
     val content = view.string("content").orEmpty()
@@ -86,6 +96,16 @@ internal fun planDiffs(
                 }
                 is Skipped -> skipped += planned
             }
+        }
+    }
+    // Every attempt shares a deleted file's one side: only the root folder tells it is still current.
+    val deleted = entries.filter { it.right == null }
+    if (deleted.isNotEmpty() && !cancelled()) {
+        try {
+            viewAt(host.files(task, ""), changes.string("commit").orEmpty())
+        } catch (error: Exception) {
+            entries -= deleted.toSet()
+            deleted.mapTo(skipped) { Skipped(it.path, error.message ?: "it could not be read") }
         }
     }
     // One side from a newer attempt leaves the rest from one the task has left: none of it opens.
