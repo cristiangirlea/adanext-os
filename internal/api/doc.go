@@ -2,11 +2,15 @@
 //
 // API notes, kept with the behaviour they describe (issue #46):
 //
-// Task creation. If SQLite cannot acquire the writer lock before the
-// session refresh or create transaction begins, POST /v1/tasks returns
-// 503 busy and Retry-After.
-// Retry with the same body and Idempotency-Key. A concurrent request may
-// already have created the task, in which case the retry replays its response.
+// The writer lock. If SQLite cannot give a request the writer lock in time,
+// the answer is 503 busy with Retry-After, whatever the route: a read may need
+// it too, to refresh its session. The write never began, so the request can be
+// sent again, with the same body and Idempotency-Key; what a refine did before
+// it is safe to repeat. A concurrent request with the key may have won, in which
+// case the retry replays its response. A passkey ceremony is used up by the
+// refused request: begin a new one. No client sends a refused write again by
+// itself, it shows the refusal; event streams and the editors' reads of the
+// followed task do try again.
 //
 // Oversize stored events. An event is stored only after the executor has
 // bounded its encoded form to eventBytes, so page never meets a larger row and

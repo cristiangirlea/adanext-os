@@ -584,17 +584,19 @@ func (s *Store) TouchSession(ctx context.Context, id, observed string, at time.T
 // DeleteExpiredSession deletes the session found expired only if its last use is still the one
 // it was judged by; it reports whether the row is gone.
 func (s *Store) DeleteExpiredSession(ctx context.Context, id, observed string) (bool, error) {
-	if _, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE id=? AND last_used=?", id, observed); err != nil {
-		return false, err
-	}
 	var exists bool
-	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?)", id).Scan(&exists)
-	return !exists, err
+	err := s.write(ctx, "", func(tx *Tx) error {
+		if _, err := tx.tx.ExecContext(ctx, "DELETE FROM sessions WHERE id=? AND last_used=?", id, observed); err != nil {
+			return err
+		}
+		return tx.tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?)", id).Scan(&exists)
+	})
+	return err == nil && !exists, err
 }
 
 // DeleteSession deletes a session by id; ErrNotFound when there is none.
 func (s *Store) DeleteSession(ctx context.Context, id string) error {
-	return deleteSession(ctx, s.db, id, "")
+	return s.write(ctx, "", func(tx *Tx) error { return deleteSession(ctx, tx.tx, id, "") })
 }
 
 // DeleteUserSession deletes one of the account's own sessions for the session by, which must

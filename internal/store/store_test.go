@@ -221,6 +221,39 @@ func TestCanceledAndFailedWritesAreNotWriterContention(t *testing.T) {
 	}
 }
 
+func TestASingleStatementsWriteReportsTheWriterLock(t *testing.T) {
+	s := openTestStore(t)
+	other, err := Open(ctx, s.path) // Its own connections leave s all four of its own.
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	holder, err := other.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Rollback()
+	type outcome struct {
+		name string
+		err  error
+	}
+	writes := map[string]func() error{
+		"RecordAgentCommit":    func() error { return s.RecordAgentCommit(ctx, "a", "commit") },
+		"MarkWorktreeRemoved":  func() error { return s.MarkWorktreeRemoved(ctx, "a") },
+		"DeleteSession":        func() error { return s.DeleteSession(ctx, "s") },
+		"DeleteExpiredSession": func() error { _, err := s.DeleteExpiredSession(ctx, "s", "then"); return err },
+	}
+	done := make(chan outcome, len(writes))
+	for name, write := range writes {
+		go func() { done <- outcome{name, write()} }()
+	}
+	for range writes {
+		if got := <-done; !errors.Is(got.err, ErrWriterBusy) {
+			t.Errorf("%s: %v", got.name, got.err)
+		}
+	}
+}
+
 func TestConcurrentOpenersApplyTheInitialMigrationOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.sqlite")
 	start := make(chan struct{})

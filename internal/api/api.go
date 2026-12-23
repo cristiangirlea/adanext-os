@@ -358,6 +358,12 @@ func requestID(w http.ResponseWriter) string {
 func writeInternalError(w http.ResponseWriter, err error) {
 	id := requestID(w)
 	fmt.Fprintf(os.Stderr, "adad: request %s: %v\n", id, err)
+	// The write never began, so it saved nothing and the client may send it again.
+	if errors.Is(err, store.ErrWriterBusy) {
+		w.Header().Set("Retry-After", "2")
+		writeError(w, http.StatusServiceUnavailable, "busy")
+		return
+	}
 	writeJSON(w, 500, struct {
 		Error     string `json:"error"`
 		Message   string `json:"message"`
@@ -542,23 +548,10 @@ type cachedResponse struct {
 	Body   json.RawMessage `json:"body"`
 }
 
-// Both a network session refresh and the create itself can need the writer.
-// Neither has created a task when BEGIN IMMEDIATE fails.
-func writeTaskBusy(w http.ResponseWriter, r *http.Request, err error) bool {
-	if !errors.Is(err, store.ErrWriterBusy) || r.Method != http.MethodPost || r.URL.Path != "/v1/tasks" {
-		return false
-	}
-	w.Header().Set("Retry-After", "2")
-	writeError(w, http.StatusServiceUnavailable, "busy")
-	return true
-}
-
 func (h *handler) mutate(w http.ResponseWriter, r *http.Request, user, k string, scope *store.Scope, revision string, fn func(*store.Tx) (int, any, error)) bool {
 	cached, err := h.commit(r, user, k, scope, revision, fn)
 	if err != nil {
-		if !writeTaskBusy(w, r, err) {
-			storeError(w, err)
-		}
+		storeError(w, err)
 		return false
 	}
 	return writeCached(w, cached)
