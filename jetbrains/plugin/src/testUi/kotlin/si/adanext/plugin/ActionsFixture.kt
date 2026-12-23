@@ -145,4 +145,6 @@ interface TasksRef {
     fun diffs(): String
     fun diffEditors(): String
     fun status(): String
+    fun widgetText(): String
+    fun clickWidget()
 }

@@ -207,6 +207,15 @@ class DiscoveryTest {
         }
     }
 
+    @Test
+    fun `an opened project asks nothing of a connection that holds`() {
+        for (status in ConnectionStatus.entries) {
+            var looks = 0
+            projectOpened(status) { looks++ }
+            assertEquals(if (status == ConnectionStatus.CONNECTED) 0 else 1, looks, status.name)
+        }
+    }
+
     private class RecordingStatusBar {
         val registered = mutableMapOf<String, StatusBarWidget>()
         val updates = mutableListOf<String>()
@@ -256,11 +265,12 @@ class DiscoveryTest {
     }
 
     @Test
-    fun `a widget click retries a failed connection and otherwise opens settings`() {
+    fun `a widget click retries a failed or lost connection and otherwise opens settings`() {
         for (status in ConnectionStatus.entries) {
             val actions = mutableListOf<String>()
             widgetClick(status, retry = { actions += "retry" }, openSettings = { actions += "settings" })
-            assertEquals(listOf(if (status == ConnectionStatus.FAILED) "retry" else "settings"), actions, status.name)
+            val retries = status == ConnectionStatus.FAILED || status == ConnectionStatus.LOST
+            assertEquals(listOf(if (retries) "retry" else "settings"), actions, status.name)
         }
     }
 }

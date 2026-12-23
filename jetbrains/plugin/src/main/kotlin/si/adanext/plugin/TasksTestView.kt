@@ -16,6 +16,8 @@ import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.EditorKind
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
+import com.intellij.openapi.wm.StatusBarWidget
+import com.intellij.openapi.wm.WindowManager
 import com.intellij.ui.ComponentUtil
 import com.intellij.ui.speedSearch.ListWithFilter
 import com.intellij.util.ui.UIUtil
@@ -24,11 +26,13 @@ import java.awt.EventQueue
 import java.awt.Toolkit
 import java.awt.Window
 import java.awt.event.InputMethodEvent
+import java.awt.event.MouseEvent
 import java.text.AttributedString
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import javax.swing.JButton
+import javax.swing.JLabel
 import javax.swing.JList
 import javax.swing.RootPaneContainer
 import kotlinx.serialization.json.JsonPrimitive
@@ -176,6 +180,20 @@ class AdaTasksTest(private val project: Project) {
     fun status(): String {
         view
         return project.service<AdaTasks>().status?.text.orEmpty()
+    }
+
+    // The coordinator widget, as a click on it finds it.
+    private fun widget() = checkNotNull(WindowManager.getInstance().getStatusBar(project)?.getWidget(WIDGET_ID)).getPresentation() as StatusBarWidget.TextPresentation
+    fun widgetText(): String {
+        view
+        return onEdt { widget().getText() }
+    }
+
+    fun clickWidget() {
+        view
+        ApplicationManager.getApplication().invokeLater({
+            checkNotNull(widget().getClickConsumer()).consume(MouseEvent(JLabel(), MouseEvent.MOUSE_CLICKED, 0, 0, 0, 0, 1, false))
+        }, ModalityState.any())
     }
 
     private fun <T> onEdt(read: () -> T): T {

@@ -21,6 +21,15 @@ class PanelViewTest {
     }
 
     @Test
+    fun `a loaded page has a bar until it is connected, with another attempt unless one runs`() {
+        assertNull(panelBar(ConnectionStatus.CONNECTED) { error("not read") })
+        for (status in ConnectionStatus.entries - ConnectionStatus.CONNECTED) {
+            val running = status == ConnectionStatus.CHECKING || status == ConnectionStatus.STARTING
+            assertEquals(PanelView.Note("adad was not found", retry = !running), panelBar(status, tooltip), status.name)
+        }
+    }
+
+    @Test
     fun `a panel closed while it connected shows nothing`() {
         for (status in listOf(ConnectionStatus.CONNECTED, ConnectionStatus.NOT_FOUND, null))
             assertNull(panelView(true, status, { error("not read") }) { error("not read") })
