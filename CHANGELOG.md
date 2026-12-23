@@ -109,9 +109,11 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   it reports the expected status and the widget's tooltip when safe to display (#253).
 - The JetBrains status bar no longer stays at "Ada: Checking" when `adad` answers while the IDE is
   still opening the project (#270).
-- If SQLite cannot take the write lock in time to create a task or refresh the session first,
-  `POST /v1/tasks` returns `503 busy` with `Retry-After`. Retry with the same request body and
-  `Idempotency-Key` to avoid creating a second task (#254).
+- If SQLite cannot take the write lock in time, any request that needs it returns `503 busy` with
+  `Retry-After` instead of an internal error: a change, a sign-in or sign-out, or a read that
+  refreshes its session. Nothing was saved, so send it again; for a change, use the same request
+  body and `Idempotency-Key`, so that it is never made twice. A passkey sign-in starts over
+  (#254, #278).
 
 ## [0.1.0] - 2026-12-01
 
