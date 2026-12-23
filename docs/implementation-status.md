@@ -3041,6 +3041,13 @@ count as a known zero or be left out of totals.
 
   Reason: refusing would shut out people whose repositories live on such a drive, for little
   security gain.
+- **2026-12-23, VS Code's diff view opens a whole set or nothing (#264).** The owner chose the rule
+  the JetBrains plugin has (M4e.5): once one side answers a newer attempt, no file of the set opens
+  and each is named. A deleted file has only its base side, which every attempt of the task shares,
+  so its URI also names the agent-changes commit it was listed with. The side is refused once that
+  is no longer the task's newest, in a window that reads an earlier set again too. What a window has
+  read stays readable there while it is kept (64 MiB in all), so after a refine a larger set that is
+  still open can show some of its files and refuse others.
 
 ## Owner actions pending
 

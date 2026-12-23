@@ -15,7 +15,8 @@ import { acceptOnly, type Imported } from "./workspace";
 // A task's changes in VS Code's diff view, against the real adad: the task imported from the
 // workspace runs with editengine's diff edits, and its changes open as diffs whose sides are the
 // base and agent-changes bytes from Ada's clone; a binary file and one over the read limit are
-// named, not opened; the diff view's file system refuses a write; the checkout is unchanged.
+// named, not opened; the diff view's file system refuses a write; after a refine nothing of the
+// earlier attempt can be read again, a deleted file included; the checkout is unchanged.
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -24,6 +25,8 @@ function fail(message: string): never {
 }
 
 const objective = "complete the diff view";
+// The finding that gives editengine's refine a change of its own (refineFinding there).
+const refineFinding = "add one more line to src/edit.txt";
 // What editengine writes for this objective (desktop/e2e/editengine, diffEdits).
 const renamed = "the first line\nthe second line\nthe third line\nthe fourth line\nthe fifth line\nthe sixth line\n";
 const agentBytes: Record<string, string> = {
@@ -62,11 +65,15 @@ export async function changesScenario(api: AdaExtension, { value }: PanelCalls, 
   const ready = await value<Task>("ready", [created.id, created.revision]);
   const matrix = await value<Capabilities>("capabilities", []);
   await value("start", [ready.id, ready.revision, { ...defaultPolicy(matrix), mode: "readonly" }]);
-  let task: Task = ready;
-  for (let waited = 0; (task = await value<Task>("getTask", [created.id])).state !== "awaiting_review"; waited += 250) {
-    if (waited > 90_000 || ["failed", "canceled"].includes(task.state)) fail(`the task never reached its review: ${JSON.stringify(task)}`);
-    await delay(250);
-  }
+  const reviewed = async (): Promise<Task> => {
+    for (let waited = 0; ; waited += 250) {
+      const task = await value<Task>("getTask", [created.id]);
+      if (task.state === "awaiting_review") return task;
+      if (waited > 90_000 || ["failed", "canceled"].includes(task.state)) fail(`the task never reached its review: ${JSON.stringify(task)}`);
+      await delay(250);
+    }
+  };
+  const task = await reviewed();
 
   // The palette offers the tasks with changes: this one alone.
   const showing = vscode.commands.executeCommand<Shown | undefined>("adanext.showChanges");
@@ -127,6 +134,22 @@ export async function changesScenario(api: AdaExtension, { value }: PanelCalls, 
     }
     if (code !== "NoPermissions") fail(`the provider's ${name} answered ${code}`);
   }
+
+  // A refine puts another attempt in its place. A window that reads the earlier diffs anew, as a
+  // restarted one does, gets none of that attempt's sides, the deleted file's among them.
+  await value("addFinding", [task.id, refineFinding]);
+  await value("refine", [task.id, task.revision, { ...defaultPolicy(matrix), mode: "readonly", acknowledge_provider_changes: false }]);
+  await reviewed();
+  const anew = new ChangesFileSystem(createContents(async (method, args) => ({ ok: true, value: await value(method, args) })));
+  for (const e of shown.entries) {
+    const side = e.right.at === "none" ? e.left : e.right;
+    const got = await anew.readFile(uriOf(side)).then(() => "read", (error: unknown) => (error instanceof vscode.FileSystemError ? `${error.code}: ${error.message}` : String(error)));
+    if (!got.startsWith("Unavailable") || !got.includes("newer changes")) fail(`after a refine, ${e.path} of the earlier attempt answered ${got}`);
+  }
+  const again = vscode.commands.executeCommand<Shown | undefined>("adanext.showChanges");
+  await acceptOnly(await ws.nextPick(), objective);
+  const refined = (await again) ?? fail("the refined changes did not open");
+  if (refined.entries.length !== 4 || refined.entries.some((e) => e.right.at === "agent" && e.right.commit === shown.entries[0]!.right.commit)) fail(`after a refine the diffs are ${JSON.stringify(refined)}`);
 
   if ((await checkoutHash(root)) !== before) fail("the checkout changed");
 }

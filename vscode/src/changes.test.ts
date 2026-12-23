@@ -21,12 +21,14 @@ function blob(commit: string, path: string, content: string, over: Partial<FileV
   return { task: "t1", commit, path, type: "blob", mode: "100644", size: content.length, encoding: "utf-8", content, truncated: false, ...over };
 }
 
-// A fake adad's files route: base and agent trees by path, recording every call.
-function clone(trees: { base: Record<string, FileView>; agent: Record<string, FileView> }) {
+// A fake adad's files route: base and agent trees by path, recording every call. newest is the
+// task's agent-changes commit now, which its root folder answers.
+function clone(trees: { base: Record<string, FileView>; agent: Record<string, FileView> }, newest = agent) {
   const calls: unknown[][] = [];
   const call = async (method: string, args: unknown[]): Promise<BridgeResult<unknown>> => {
     calls.push([method, ...args]);
     if (method !== "files") return { ok: false, error: { code: "malformed_call", status: 0, message: method } };
+    if (args[1] === "") return { ok: true, value: { task: "t1", commit: newest, path: "", type: "tree", mode: "040000", entries: [], size: -1, truncated: false } };
     const view = (args[2] === "base" ? trees.base : trees.agent)[args[1] as string];
     return view ? { ok: true, value: view } : { ok: false, error: { code: "not_found", status: 404, message: "not found" } };
   };
@@ -42,6 +44,8 @@ describe("a side's URI", () => {
     expect(uri.authority).toBe("t1");
     expect(uri.path).toBe("/src/a b#?.ts");
     expect(parseSide(uri)).toEqual(side);
+    const deleted: Side = { ...side, agent };
+    expect(parseSide(sideUri(deleted))).toEqual(deleted);
   });
 
   it("reads nothing from a URI a side was not written as", () => {
@@ -56,6 +60,7 @@ describe("a side's URI", () => {
       { ...good, query: "at=tip&commit=" + agent },
       { ...good, query: "at=agent&commit=abc" },
       { ...good, query: "at=agent" },
+      { ...good, query: `at=base&commit=${base}&agent=abc` },
     ]) {
       expect(parseSide(uri), JSON.stringify(uri)).toBeNull();
     }
@@ -99,6 +104,33 @@ describe("reading a side", () => {
     // A refused read is not kept: the next one asks again.
     await expect(read("big.txt")).rejects.toMatchObject({ reason: "too_large" });
     expect(c.calls.filter((call) => call[2] === "big.txt")).toHaveLength(2);
+  });
+
+  it("reads a deleted file's side only while its attempt's changes are the task's newest", async () => {
+    const trees = { base: { "gone.txt": blob(base, "gone.txt", "bye\n") }, agent: {} };
+    const gone: Side = { task: "t1", at: "base", commit: base, path: "gone.txt", agent };
+    const later = "c".repeat(40);
+    await expect(createContents(clone(trees, later).call).read(gone)).rejects.toMatchObject({ reason: "moved" });
+    // One listing of the root folder answers it.
+    const c = clone(trees);
+    expect(text(await createContents(c.call).read(gone))).toBe("bye\n");
+    expect(c.calls).toEqual([["files", "t1", "gone.txt", "base"], ["files", "t1", ""]]);
+    // Another file's base side is paired with one that is checked itself.
+    await createContents(c.call).read({ ...gone, agent: undefined });
+    expect(c.calls).toHaveLength(3);
+  });
+
+  it("tells a file a newer attempt removed from one that was never there", async () => {
+    const side: Side = { task: "t1", at: "agent", commit: agent, path: "added.txt" };
+    await expect(createContents(clone({ base: {}, agent: {} }, "c".repeat(40)).call).read(side)).rejects.toMatchObject({ reason: "moved" });
+    await expect(createContents(clone({ base: {}, agent: {} }).call).read(side)).rejects.toMatchObject({ reason: "missing" });
+  });
+
+  it("does not read a deleted file's side when the task cannot be read", async () => {
+    const c = clone({ base: { "gone.txt": blob(base, "gone.txt", "bye\n") }, agent: {} });
+    const call = async (method: string, args: unknown[]): Promise<BridgeResult<unknown>> =>
+      args[1] === "" ? { ok: false, error: { code: "busy", status: 503, message: "server busy" } } : c.call(method, args);
+    await expect(createContents(call).read({ task: "t1", at: "base", commit: base, path: "gone.txt", agent })).rejects.toMatchObject({ reason: "failed", message: "server busy" });
   });
 
   it("names the path in a refused read's message as plain text", async () => {
@@ -188,7 +220,35 @@ describe("planning the diffs", () => {
       expect(e.left.commit).toBe(base);
       expect(e.right.commit).toBe(agent);
     }
+    // Only a deleted file has no side of its own from the attempt.
+    expect(plan.entries.map((e) => e.left.agent)).toEqual([undefined, undefined, undefined, agent]);
     expect(plan.skipped).toEqual([]);
+  });
+
+  it("opens nothing once one side is from a newer attempt, and names every file", async () => {
+    const later = "c".repeat(40);
+    const files = [
+      file({ path: "gone.txt", status: "D", new_mode: "000000" }),
+      file({ path: "edit.txt" }),
+      file({ path: "added.txt", status: "A", old_mode: "000000" }),
+      file({ path: "image.png", binary: true }),
+    ];
+    const why = "the task has newer changes";
+    const all = [
+      { path: "gone.txt", reason: why },
+      { path: "edit.txt", reason: why },
+      { path: "added.txt", reason: why },
+      { path: "image.png", reason: "binary" },
+    ];
+    // The refine lands between two reads: only the added file answers the newer commit.
+    const midway = clone({ base: trees.base, agent: { ...trees.agent, "added.txt": blob(later, "added.txt", "hello again\n") } });
+    expect(await planDiffs(changes(files), createContents(midway.call))).toEqual({ entries: [], skipped: all });
+    // The newer attempt has no such file at all.
+    const removed = clone({ base: trees.base, agent: { "edit.txt": trees.agent["edit.txt"] } }, later);
+    expect(await planDiffs(changes(files), createContents(removed.call))).toEqual({ entries: [], skipped: all });
+    // A set of deleted files alone.
+    const deleted = clone(trees, later);
+    expect(await planDiffs(changes([files[0]!]), createContents(deleted.call))).toEqual({ entries: [], skipped: [all[0]] });
   });
 
   it("names a binary file, one over the read limit, a link, a submodule and a name that is not UTF-8, and opens none of them", async () => {

@@ -14,6 +14,9 @@ export interface Side {
   at: "base" | "agent" | "none";
   commit: string;
   path: string;
+  // A deleted file's only side: the agent-changes commit it was listed with. The base commit alone
+  // does not tell an attempt from the one a refine put in its place.
+  agent?: string;
 }
 
 // The parts of a URI a side is written as and read back from.
@@ -29,16 +32,18 @@ const commitPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const validPath = (path: string) => path !== "" && !/[\\\0]/.test(path) && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 
 export function sideUri(side: Side): UriParts {
-  return { authority: side.task, path: "/" + side.path, query: new URLSearchParams({ at: side.at, commit: side.commit }).toString() };
+  return { authority: side.task, path: "/" + side.path, query: new URLSearchParams({ at: side.at, commit: side.commit, ...(side.agent ? { agent: side.agent } : {}) }).toString() };
 }
 
 export function parseSide(uri: UriParts): Side | null {
   const query = new URLSearchParams(uri.query);
   const at = query.get("at");
   const commit = query.get("commit") ?? "";
+  const agent = query.get("agent");
   const path = uri.path.startsWith("/") ? uri.path.slice(1) : "";
   if (!idPattern.test(uri.authority) || (at !== "base" && at !== "agent" && at !== "none") || !commitPattern.test(commit) || !validPath(path)) return null;
-  return { task: uri.authority, at, commit, path };
+  if (agent !== null && !commitPattern.test(agent)) return null;
+  return { task: uri.authority, at, commit, path, ...(agent === null ? {} : { agent }) };
 }
 
 export type Call = (method: string, args: unknown[]) => Promise<BridgeResult<unknown>>;
@@ -49,6 +54,8 @@ export class Unreadable extends Error {
     super(message);
   }
 }
+
+const newerChanges = "the task has newer changes";
 
 export function decodeContent(view: FileView): Uint8Array {
   const content = view.content ?? "";
@@ -67,11 +74,28 @@ export function createContents(call: Call, limit = keptBytes): Contents {
   // VS Code stats and reads a file at once: both wait on one request.
   const reading = new Map<string, Promise<Uint8Array>>();
   let total = 0;
-  const fetch = async (side: Side, key: string): Promise<Uint8Array> => {
-    const result = await call("files", side.at === "base" ? [side.task, side.path, "base"] : [side.task, side.path]);
+  const ask = async (args: unknown[]): Promise<FileView> => {
+    const result = await call("files", args);
     if (!result.ok) throw new Unreadable(result.error.status === 404 ? "missing" : "failed", result.error.message);
-    const view = result.value as FileView;
-    if (view.commit !== side.commit) throw new Unreadable("moved", `${plain(side.path)} is no longer at ${side.commit.slice(0, 12)}: the task has newer changes`);
+    return result.value as FileView;
+  };
+  // Refuses the side unless commit is still the task's newest agent-changes commit, which a listing
+  // of the root folder names.
+  const mustBeNewest = async (side: Side, commit: string) => {
+    if ((await ask([side.task, ""])).commit !== commit) throw moved(side, commit);
+  };
+  const moved = (side: Side, commit: string) => new Unreadable("moved", `${plain(side.path)} is no longer at ${commit.slice(0, 12)}: ${newerChanges}`);
+  const fetch = async (side: Side, key: string): Promise<Uint8Array> => {
+    let view: FileView;
+    try {
+      view = await ask(side.at === "base" ? [side.task, side.path, "base"] : [side.task, side.path]);
+    } catch (error) {
+      // A file a newer attempt removed is not found, and that answer names no commit.
+      if (side.at === "agent" && error instanceof Unreadable && error.reason === "missing") await mustBeNewest(side, side.commit);
+      throw error;
+    }
+    if (view.commit !== side.commit) throw moved(side, side.commit);
+    if (side.agent) await mustBeNewest(side, side.agent);
     if (view.type !== "blob") throw new Unreadable("not_a_file", `${plain(side.path)} is not a file there`);
     if (view.truncated) throw new Unreadable("too_large", `${plain(side.path)} is over the 1 MiB read limit`);
     const bytes = decodeContent(view);
@@ -87,7 +111,7 @@ export function createContents(call: Call, limit = keptBytes): Contents {
   return {
     read(side) {
       if (side.at === "none") return Promise.resolve(new Uint8Array());
-      const key = `${side.task}\0${side.at}\0${side.commit}\0${side.path}`;
+      const key = [side.task, side.at, side.commit, side.agent ?? "", side.path].join("\0");
       const hit = kept.get(key);
       if (hit) return Promise.resolve(hit);
       let pending = reading.get(key);
@@ -125,20 +149,22 @@ const parallelReads = 4;
 
 // One entry per changed file: an edit between its two sides, a rename between its old and new
 // paths, an added or deleted file against an empty side. Both sides are read here, so a file over
-// the read limit is named rather than opened.
+// the read limit is named rather than opened. One side from a newer attempt means the rest are from
+// one the task has left: none of them opens.
 export async function planDiffs(changes: Changes, contents: Contents): Promise<{ entries: DiffEntry[]; skipped: Skipped[] }> {
   const planned: ({ entry: DiffEntry } | { skipped: Skipped })[] = [];
   const plan = async (f: ChangedFile): Promise<{ entry: DiffEntry } | { skipped: Skipped }> => {
     const why = notOpened(f);
     if (why) return { skipped: { path: f.path, reason: why } };
     const kind = f.status[0];
-    const left: Side = { task: changes.task, at: kind === "A" ? "none" : "base", commit: changes.base, path: f.old_path || f.path };
+    const left: Side = { task: changes.task, at: kind === "A" ? "none" : "base", commit: changes.base, path: f.old_path || f.path, ...(kind === "D" ? { agent: changes.commit } : {}) };
     const right: Side = { task: changes.task, at: kind === "D" ? "none" : "agent", commit: changes.commit, path: f.path };
     try {
       await contents.read(left);
       await contents.read(right);
     } catch (error) {
-      const reason = error instanceof Unreadable && error.reason === "too_large" ? "over the 1 MiB read limit" : error instanceof Error ? error.message : String(error);
+      const known: Partial<Record<UnreadableReason, string>> = { too_large: "over the 1 MiB read limit", moved: newerChanges };
+      const reason = (error instanceof Unreadable && known[error.reason]) || (error instanceof Error ? error.message : String(error));
       return { skipped: { path: f.path, reason } };
     }
     return { entry: { path: f.path, left, right } };
@@ -151,6 +177,9 @@ export async function planDiffs(changes: Changes, contents: Contents): Promise<{
     }
   };
   await Promise.all(Array.from({ length: Math.min(parallelReads, changes.files.length) }, worker));
+  if (planned.some((p) => "skipped" in p && p.skipped.reason === newerChanges)) {
+    return { entries: [], skipped: planned.map((p) => ("skipped" in p ? p.skipped : { path: p.entry.path, reason: newerChanges })) };
+  }
   return {
     entries: planned.flatMap((p) => ("entry" in p ? [p.entry] : [])),
     skipped: planned.flatMap((p) => ("skipped" in p ? [p.skipped] : [])),
