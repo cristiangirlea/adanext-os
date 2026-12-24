@@ -126,6 +126,9 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
 - When the Ada page in VS Code reloads, it no longer takes a late answer meant for the page before it.
   Each answer now names its page, as in the JetBrains plugin, and the new page drops one that names
   another (#286).
+- If the repository changes while Ada takes a snapshot, for example because an IDE saves one of its own
+  files, Ada starts the snapshot over once by itself. It asks you to try again only if the repository
+  changes a second time, or if the first try took 10 seconds or more (#288).
 
 ## [0.1.0] - 2026-12-01
 
