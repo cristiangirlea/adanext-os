@@ -119,6 +119,10 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   task has newer changes", also when the refine removed the file or the file is a deleted one.
   VS Code checks a deleted file again when it reads an earlier diff anew, as after a restart
   (#281, #282).
+- The JetBrains plugin notices when `adad` stops: the status bar says "Ada: Disconnected" and an open
+  page gets a "Try again". It starts `adad` again only when asked, with a click there or an action in
+  the Ada menu, so "Quit Ada and stop work" holds. It used to say "Connected" until the IDE restarted
+  (#284).
 
 ## [0.1.0] - 2026-12-01
 
