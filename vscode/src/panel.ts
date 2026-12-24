@@ -4,8 +4,9 @@ import type { BridgeResult } from "../../ui/src/client/api";
 // The panel's side of the webview's messages. The page posts {type: "call", id, method, args};
 // the panel answers {type: "result", id, result} from the shared dispatcher, which refuses any
 // method off the editor's allowlist and checks the arguments. Anything without a usable id has
-// nowhere to be answered and is dropped. A page posts {type: "loaded"} when it starts: the
-// streams a page before it in the same panel opened are closed then. {type: "opened", taskId}
+// nowhere to be answered and is dropped. A page posts {type: "loaded", page} when it starts: the
+// streams a page before it in the same panel opened are closed then, and page, the name it gives
+// itself, is put on each answer, since it drops one named for another. {type: "opened", taskId}
 // names the task the user opened, which the status bar follows, as it does a start adad accepted.
 
 // In Restricted Mode the panel shows tasks and refuses import and anything that starts an engine
@@ -23,6 +24,7 @@ export interface PanelResult {
   type: "result";
   id: number;
   result: BridgeResult<unknown>;
+  page?: string;
 }
 
 function record(message: unknown): Record<string, unknown> | undefined {
@@ -59,6 +61,7 @@ export interface PanelSession {
 
 // One panel's session with the dispatcher: post sends to the page.
 const taskId = /^[A-Za-z0-9_-]{1,128}$/;
+const pageName = /^[A-Za-z0-9-]{1,64}$/;
 // The status bar follows a task the page starts, refines or cancels, and reads it again after the
 // page's other writes, which add no event to its attempt's stream.
 const followed = new Set(["start", "refine", "cancel"]);
@@ -80,12 +83,15 @@ export function createPanelSession<C extends Caller>(options: {
   let disposed = false;
   // Each page in the panel numbers its calls from 1: an answer goes only to the page that asked.
   let page = 0;
+  // An answer posted just before a reload may reach the next page: this name tells it apart.
+  let name: string | undefined;
   return {
     async receive(message) {
       if (disposed) return;
       const m = record(message);
       if (m?.type === "loaded") {
         page++;
+        name = typeof m.page === "string" && pageName.test(m.page) ? m.page : undefined;
         options.dispatcher.drop(options.caller.id);
         return;
       }
@@ -109,7 +115,7 @@ export function createPanelSession<C extends Caller>(options: {
         if (followed.has(c.method as string) && typeof c.args[0] === "string") options.started?.(c.args[0]);
         else if (writes.has(c.method as string)) options.changed?.();
       }
-      options.post(answer);
+      options.post(name === undefined ? answer : { ...answer, page: name });
     },
     dispose() {
       if (disposed) return;

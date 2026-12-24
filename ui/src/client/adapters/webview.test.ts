@@ -64,7 +64,7 @@ describe("the webview adapter", () => {
     expect(settled).toBe(false);
     h.send({ type: "result", id, result: { ok: true, value: ["new"] }, page });
     expect(await tasks).toEqual(["new"]);
-    // VS Code names no page: its answers are taken as they come.
+    // An answer that names no page is taken as it comes.
     const second = client.listTasks();
     h.send({ type: "result", id: h.posted[1]!.id, result: { ok: true, value: [] } });
     expect(await second).toEqual([]);
