@@ -123,6 +123,9 @@ plan and the reasons behind each change are in `docs/plan.md` and the decisions 
   page gets a "Try again". It starts `adad` again only when asked, with a click there or an action in
   the Ada menu, so "Quit Ada and stop work" holds. It used to say "Connected" until the IDE restarted
   (#284).
+- When the Ada page in VS Code reloads, it no longer takes a late answer meant for the page before it.
+  Each answer now names its page, as in the JetBrains plugin, and the new page drops one that names
+  another (#286).
 
 ## [0.1.0] - 2026-12-01
 
