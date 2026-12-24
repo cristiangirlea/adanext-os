@@ -63,6 +63,7 @@ export async function panelScenario(api: AdaExtension): Promise<PanelCalls> {
   const call = async (method: string, args: unknown[]): Promise<BridgeResult<unknown>> => {
     const asked = ++ref;
     const reply = await view.ask({ type: "probe-call", ref: asked, method, args }, (r) => r.kind === "result" && r.ref === asked);
+    if (reply.named !== true) fail(`the answer to ${method} does not name the page that asked`);
     return reply.result as BridgeResult<unknown>;
   };
   const value = async <T>(method: string, args: unknown[]): Promise<T> => {

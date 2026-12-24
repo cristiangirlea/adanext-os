@@ -2974,8 +2974,8 @@ count as a known zero or be left out of totals.
     Both pages of a reload number their calls from 1, so the page names itself in `loaded` (a
     random id) and the plugin puts that name on each answer; the page drops an answer named for
     another. That holds whatever the order in which the browser reports a navigation and the page's
-    messages, which the plugin does not rely on. VS Code's panel names no page, and
-    the page takes its answers as they come. A closed panel's calls still queued never reach `adad`.
+    messages, which the plugin does not rely on. VS Code's panel names the page the
+    same way since 2026-12-24 (#263). A closed panel's calls still queued never reach `adad`.
   - **Untrusted projects** are refused what M4c.3 lists, with trust read at each call: trusting the
     project takes effect without a reload.
   - **Ubuntu 24.04** refuses the user namespaces that the sandbox of the IDE's browser needs, unless a

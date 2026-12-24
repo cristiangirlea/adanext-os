@@ -1,11 +1,15 @@
 // The test host's probe, run in the panel's page before the page's own scripts (only through the
-// extension's test view). It takes the webview's API first and hands the same one to the page,
-// reports policy violations, the theme, the fonts and whether the app rendered, and relays calls
-// the host asks for through the page's own channel, so they cross the webview as the page's do.
+// extension's test view). It takes the webview's API first and hands it to the page, noting the
+// name the page gives itself. It reports policy violations, the theme, the fonts and whether the app
+// rendered, and relays calls the host asks for through the page's own channel, so they cross the
+// webview as the page's do.
 // It also opens a task through the page's own command palette, as the user would.
 export const probeSource = String.raw`(function () {
   var host = acquireVsCodeApi();
-  globalThis.acquireVsCodeApi = function () { return host; };
+  var page;
+  globalThis.acquireVsCodeApi = function () {
+    return { postMessage: function (m) { if (m && m.type === "loaded") page = m.page; host.postMessage(m); } };
+  };
   var violations = [];
   document.addEventListener("securitypolicyviolation", function (e) {
     violations.push(e.violatedDirective + " " + e.blockedURI);
@@ -22,7 +26,7 @@ export const probeSource = String.raw`(function () {
     } else if (d.type === "result" && waiting[d.id] !== undefined) {
       var ref = waiting[d.id];
       delete waiting[d.id];
-      host.postMessage({ type: "probe", kind: "result", ref: ref, result: d.result });
+      host.postMessage({ type: "probe", kind: "result", ref: ref, result: d.result, named: page !== undefined && d.page === page });
     } else if (d.type === "event" && typeof d.subId === "string" && d.subId.indexOf("probe-") === 0) {
       host.postMessage({ type: "probe", kind: "event", subId: d.subId, message: d.message });
     } else if (d.type === "probe-open") {

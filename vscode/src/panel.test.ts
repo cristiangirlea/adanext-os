@@ -128,6 +128,34 @@ describe("a panel's session", () => {
     expect(posted).toEqual([{ type: "result", id: 1, result: { ok: true, value: null } }]);
   });
 
+  it("names the page on each answer, so one posted just before a reload is not the next page's", async () => {
+    const d = sessionDispatcher();
+    const posted: unknown[] = [];
+    const session = createPanelSession({ dispatcher: d, caller, trusted: () => true, post: (m) => posted.push(m) });
+    const answered = async () => {
+      const pending = session.receive({ type: "call", id: 1, method: "listTasks", args: [] });
+      d.release();
+      await pending;
+      return posted.pop();
+    };
+    const answer = { type: "result", id: 1, result: { ok: true, value: null } };
+    await session.receive({ type: "loaded", page: "old-1" });
+    expect(await answered()).toEqual({ ...answer, page: "old-1" });
+    await session.receive({ type: "loaded", page: "new-2" });
+    expect(await answered()).toEqual({ ...answer, page: "new-2" });
+    // A refusal the dispatcher never saw is named as well.
+    const restrictedSession = createPanelSession({ dispatcher: d, caller, trusted: () => false, post: (m) => posted.push(m) });
+    await restrictedSession.receive({ type: "loaded", page: "p" });
+    await restrictedSession.receive({ type: "call", id: 1, method: "start", args: [] });
+    expect(posted.pop()).toMatchObject({ page: "p", result: { ok: false, error: { code: "restricted_mode" } } });
+    // A page that gives no usable name gets unnamed answers, never the name of the page before it.
+    for (const page of [undefined, 7, "", "a b", "a_b", "x\n", "x".repeat(65)]) {
+      await session.receive({ type: "loaded", page: "x".repeat(64) });
+      await session.receive({ type: "loaded", page });
+      expect(await answered(), String(page)).toEqual(answer);
+    }
+  });
+
   it("closes a stream that the page before a reload opened after the reload", async () => {
     const d = sessionDispatcher();
     const session = createPanelSession({ dispatcher: d, caller, trusted: () => true, post: () => {} });
