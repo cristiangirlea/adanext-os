@@ -2,6 +2,7 @@ package source
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 )
 
@@ -37,6 +39,14 @@ var (
 const (
 	maxPatchSize   = 64 << 20
 	maxCaptureSize = 256 << 20
+)
+
+// An editor waits 30 seconds for a snapshot's answer: a first try longer than
+// captureRetryWithin is not repeated, and a second one does not wait for git
+// past captureWithin, counted from the start of the first.
+const (
+	captureRetryWithin = 10 * time.Second
+	captureWithin      = 25 * time.Second
 )
 
 // PathError refuses one selected untracked path.
@@ -83,12 +93,31 @@ type Capture struct {
 // patches through the mirror and reads the selected untracked files, then
 // inspects it again: a different fingerprint, or a selected file that no
 // longer holds what was read, is ErrSourceChanged and nothing is returned.
+// It tries once more by itself, from the start, before it refuses that way.
 func (in *Inspector) Capture(ctx context.Context, path string, sel Selection) (Capture, error) {
 	return in.CaptureInRoot(ctx, path, "", sel)
 }
 
-// CaptureInRoot applies the import boundary to both reads of the repository.
+// CaptureInRoot is Capture with the import boundary applied to every read of
+// the repository.
 func (in *Inspector) CaptureInRoot(ctx context.Context, path, boundary string, sel Selection) (Capture, error) {
+	start := time.Now()
+	c, err := in.captureOnce(ctx, path, boundary, sel)
+	if !errors.Is(err, ErrSourceChanged) || time.Since(start) >= cmp.Or(in.retryWithin, captureRetryWithin) {
+		return c, err
+	}
+	// Often an editor saving a file of its own, which is over by now.
+	again, cancel := context.WithDeadline(ctx, start.Add(cmp.Or(in.captureWithin, captureWithin)))
+	defer cancel()
+	c, err = in.captureOnce(again, path, boundary, sel)
+	if err != nil && again.Err() != nil && ctx.Err() == nil {
+		return Capture{}, ErrSourceChanged
+	}
+	return c, err
+}
+
+// captureOnce is one try of CaptureInRoot.
+func (in *Inspector) captureOnce(ctx context.Context, path, boundary string, sel Selection) (Capture, error) {
 	if err := os.MkdirAll(in.MirrorRoot, 0o700); err != nil {
 		return Capture{}, err
 	}
@@ -394,9 +423,9 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
-// runCapped is run with its output capped at limit bytes.
+// runCapped is read with its output capped at limit bytes.
 func (g *Git) runCapped(ctx context.Context, mirror, workTree string, limit int, args ...string) ([]byte, error) {
-	cmd := g.command(ctx, mirror, workTree, args...)
+	cmd := g.readCommand(ctx, mirror, workTree, args...)
 	out := &cappedBuffer{limit: limit}
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = out, &stderr

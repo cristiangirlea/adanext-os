@@ -17,6 +17,7 @@ import (
 
 // The test binary copied as git (or git.exe) is a fake that prints the
 // version in version.txt beside it: Resolve gives git no Ada environment.
+// Asked to "hold", it is a wrapper around a child that keeps its output open.
 func init() {
 	exe, err := os.Executable()
 	if err != nil {
@@ -25,12 +26,38 @@ func init() {
 	if name := strings.TrimSuffix(filepath.Base(exe), ".exe"); name != "git" {
 		return
 	}
+	switch os.Args[len(os.Args)-1] {
+	case "hold":
+		child := exec.Command(exe, "held")
+		child.Stdout = os.Stdout
+		_ = child.Run()
+		os.Exit(0)
+	case "held":
+		holdOutput(filepath.Dir(exe))
+		os.Exit(0)
+	}
 	version, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "version.txt"))
 	if err != nil {
 		os.Exit(2)
 	}
 	os.Stdout.Write(version)
 	os.Exit(0)
+}
+
+// holdOutput runs until dir has a file named stop, for 20 seconds at most, and
+// keeps a file named held there meanwhile.
+func holdOutput(dir string) {
+	held := filepath.Join(dir, "held")
+	if os.WriteFile(held, nil, 0o600) != nil {
+		return
+	}
+	defer os.Remove(held)
+	for range 400 {
+		if _, err := os.Stat(filepath.Join(dir, "stop")); err == nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // fixtureEnv is the environment fixtures are built with: the system git,

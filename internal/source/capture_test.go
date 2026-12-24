@@ -10,10 +10,22 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func capture(in *Inspector, dir string, untracked []string, include ...string) (Capture, error) {
 	return in.Capture(context.Background(), dir, Selection{Untracked: untracked, IncludeSensitive: include})
+}
+
+// captureOnce is one try of capture, for a change that a second try would no longer see.
+func captureOnce(in *Inspector, dir string, untracked []string, include ...string) (Capture, error) {
+	return in.captureOnce(context.Background(), dir, "", Selection{Untracked: untracked, IncludeSensitive: include})
+}
+
+// unhurried lets both tries of a capture take as long as a busy machine needs.
+func unhurried(in *Inspector) *Inspector {
+	in.retryWithin, in.captureWithin = time.Hour, time.Hour
+	return in
 }
 
 func pathCode(err error) string {
@@ -199,9 +211,17 @@ func TestCaptureWithAutocrlfHasNormalisedPatches(t *testing.T) {
 func TestCaptureRefusesABlockerThatAppearsDuringCapture(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t, nil)
-	in := newInspector(t)
+	in := unhurried(newInspector(t))
 	in.beforeRecheck = func() { write(t, filepath.Join(dir, ".git", "MERGE_HEAD"), git(t, dir, "rev-parse", "HEAD")+"\n") }
-	if _, err := capture(in, dir, nil); !errors.Is(err, ErrSourceChanged) {
+	if _, err := captureOnce(in, dir, nil); !errors.Is(err, ErrSourceChanged) {
+		t.Fatalf("one try = %v", err)
+	}
+	// The second try finds the blocker already there, and names it.
+	if err := os.Remove(filepath.Join(dir, ".git", "MERGE_HEAD")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := capture(in, dir, nil)
+	if e, ok := errors.AsType[*BlockedError](err); !ok || len(e.Blockers) != 1 {
 		t.Fatalf("capture = %v", err)
 	}
 }
@@ -259,7 +279,7 @@ func TestCaptureRefusesAChangeMadeDuringCapture(t *testing.T) {
 			write(t, filepath.Join(dir, "build", "out.bin"), "built\n")
 			in := newInspector(t)
 			in.beforeRecheck = func() { change(t, dir) }
-			c, err := capture(in, dir, []string{"u/crlf.txt", "build/out.bin"}, "build/out.bin")
+			c, err := captureOnce(in, dir, []string{"u/crlf.txt", "build/out.bin"}, "build/out.bin")
 			if !errors.Is(err, ErrSourceChanged) {
 				t.Fatalf("capture = %v", err)
 			}
@@ -267,6 +287,167 @@ func TestCaptureRefusesAChangeMadeDuringCapture(t *testing.T) {
 				t.Fatalf("a refused capture returned content: %+v", c)
 			}
 		})
+	}
+}
+
+func TestCaptureTriesAgainWhenAFileIsSavedDuringTheFirstTry(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		file, saved string
+		holds       func(Capture) bool
+	}{
+		"an editor's untracked settings, not selected": {".idea/workspace.xml", "<project/>\n", func(c Capture) bool {
+			return len(c.Untracked) == 1 && hasPath(c.Inspection.Status.Untracked, ".idea/workspace.xml")
+		}},
+		"the selected file": {"u/crlf.txt", "saved\n", func(c Capture) bool {
+			return len(c.Untracked) == 1 && string(c.Untracked[0].Content) == "saved\n"
+		}},
+		"a tracked file": {"crlf.txt", "a\r\nsaved\r\n", func(c Capture) bool {
+			return bytes.Contains(c.Unstaged, []byte("+saved"))
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, _ := workRepo(t)
+			in := unhurried(newInspector(t))
+			tries := 0
+			in.beforeRecheck = func() {
+				if tries++; tries == 1 {
+					write(t, filepath.Join(dir, filepath.FromSlash(tc.file)), tc.saved)
+				}
+			}
+			c, err := capture(in, dir, []string{"u/crlf.txt"})
+			if err != nil || tries != 2 {
+				t.Fatalf("capture after %d tries = %v", tries, err)
+			}
+			if !tc.holds(c) {
+				t.Fatalf("the capture misses what was saved: %+v", c)
+			}
+			if now := inspect(t, in, dir); now.Fingerprint != c.Inspection.Fingerprint {
+				t.Fatalf("fingerprint %q, the repository's %q", c.Inspection.Fingerprint, now.Fingerprint)
+			}
+			if left, err := os.ReadDir(in.MirrorRoot); err != nil || len(left) != 0 {
+				t.Fatalf("mirrors left: %v, %v", left, err)
+			}
+		})
+	}
+}
+
+func TestCaptureRefusesARepositoryThatChangesDuringBothTries(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t, nil)
+	in := unhurried(newInspector(t))
+	tries := 0
+	in.beforeRecheck = func() {
+		tries++
+		write(t, filepath.Join(dir, ".idea", "workspace.xml"), fmt.Sprintf("save %d\n", tries))
+	}
+	c, err := capture(in, dir, nil)
+	if !errors.Is(err, ErrSourceChanged) || tries != 2 {
+		t.Fatalf("capture after %d tries = %v", tries, err)
+	}
+	if c.Staged != nil || c.Unstaged != nil || c.Untracked != nil || c.Inspection.Fingerprint != "" {
+		t.Fatalf("a refused capture returned content: %+v", c)
+	}
+}
+
+func TestCaptureDoesNotTryAgainAfterASlowFirstTry(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t, nil)
+	in := newInspector(t)
+	in.retryWithin = 1
+	tries := 0
+	in.beforeRecheck = func() {
+		tries++
+		write(t, filepath.Join(dir, "new.txt"), "new\n")
+	}
+	if _, err := capture(in, dir, nil); !errors.Is(err, ErrSourceChanged) || tries != 1 {
+		t.Fatalf("capture after %d tries = %v", tries, err)
+	}
+}
+
+func TestCaptureRefusesAsChangedWhenTheSecondTryRunsOutOfTime(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t, nil)
+	in := unhurried(newInspector(t))
+	in.captureWithin = 1
+	tries := 0
+	in.beforeRecheck = func() {
+		tries++
+		write(t, filepath.Join(dir, "new.txt"), "new\n")
+	}
+	// The repository no longer changes: only the time left stops the second try.
+	if _, err := capture(in, dir, nil); !errors.Is(err, ErrSourceChanged) || tries != 1 {
+		t.Fatalf("capture after %d full tries = %v", tries, err)
+	}
+}
+
+func TestCaptureCancelledDuringItsSecondTryIsNotAChange(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t, nil)
+	in := unhurried(newInspector(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	tries := 0
+	in.beforeRecheck = func() {
+		if tries++; tries == 2 {
+			cancel()
+			return
+		}
+		write(t, filepath.Join(dir, "new.txt"), "new\n")
+	}
+	if _, err := in.Capture(ctx, dir, Selection{}); err == nil || errors.Is(err, ErrSourceChanged) || tries != 2 {
+		t.Fatalf("capture after %d tries = %v", tries, err)
+	}
+}
+
+func TestCaptureKeepsTheImportBoundaryOnItsSecondTry(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t, nil)
+	outside := filepath.ToSlash(filepath.Join(newRepo(t, nil), ".git", "objects"))
+	in := unhurried(newInspector(t))
+	tries := 0
+	in.beforeRecheck = func() {
+		if tries++; tries == 1 {
+			write(t, filepath.Join(dir, ".idea", "workspace.xml"), "saved\n")
+			return
+		}
+		write(t, filepath.Join(dir, ".git", "objects", "info", "alternates"), outside+"\n")
+	}
+	_, err := in.CaptureInRoot(t.Context(), dir, dir, Selection{})
+	blocked, ok := errors.AsType[*BlockedError](err)
+	if !ok || tries != 2 || len(blocked.Blockers) != 1 || blocked.Blockers[0].Code != BlockEscapingLink {
+		t.Fatalf("capture after %d tries = %v", tries, err)
+	}
+}
+
+func TestCaptureDoesNotTryATooLargeFileAgain(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t, nil)
+	f, err := os.Create(filepath.Join(dir, "big.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(f.Truncate(maxFileSize+1), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	in := unhurried(newInspector(t))
+	tries := 0
+	in.afterInspect = func() { tries++ }
+	if _, err := capture(in, dir, []string{"big.bin"}); !errors.Is(err, ErrTooLarge) || tries != 1 {
+		t.Fatalf("capture after %d tries = %v", tries, err)
+	}
+}
+
+func TestCaptureDoesNotTryARefusedSelectionAgain(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t, nil)
+	write(t, filepath.Join(dir, ".env"), "secret\n")
+	in := newInspector(t)
+	tries := 0
+	in.afterInspect = func() { tries++ }
+	if _, err := capture(in, dir, []string{".env"}); pathCode(err) != PathSensitive || tries != 1 {
+		t.Fatalf("capture after %d tries = %v", tries, err)
 	}
 }
 
@@ -383,7 +564,7 @@ func TestCaptureRefusesAnotherFileRenamedOverTheReadPath(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if _, err := capture(in, dir, []string{"f.txt"}); !errors.Is(err, ErrSourceChanged) {
+	if _, err := captureOnce(in, dir, []string{"f.txt"}); !errors.Is(err, ErrSourceChanged) {
 		t.Fatalf("capture = %v", err)
 	}
 }
@@ -399,7 +580,7 @@ func TestCaptureRefusesADirectoryReplacedByAFileAsChanged(t *testing.T) {
 		}
 		write(t, filepath.Join(dir, "d"), "now a file\n")
 	}
-	if _, err := capture(in, dir, []string{"d/f.txt"}); !errors.Is(err, ErrSourceChanged) {
+	if _, err := captureOnce(in, dir, []string{"d/f.txt"}); !errors.Is(err, ErrSourceChanged) {
 		t.Fatalf("capture = %v", err)
 	}
 }

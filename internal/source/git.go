@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cristiangirlea/ada-os/internal/nowindow"
 )
@@ -135,6 +136,15 @@ func (g *Git) command(ctx context.Context, mirror, workTree string, args ...stri
 	return g.commandWith(ctx, nil, mirror, workTree, args...)
 }
 
+// readCommand is command for a call that only reads: once ctx ends, it is not
+// waited for, though git may still run. A call that writes is waited for.
+func (g *Git) readCommand(ctx context.Context, mirror, workTree string, args ...string) *exec.Cmd {
+	cmd := g.command(ctx, mirror, workTree, args...)
+	// Git for Windows can be a wrapper: killed, it leaves the real git holding the output open.
+	cmd.WaitDelay = time.Second
+	return cmd
+}
+
 // commandWith is command with further config for this call alone; a git
 // directory may come without a work tree (a bare repository).
 func (g *Git) commandWith(ctx context.Context, config []string, gitDir, workTree string, args ...string) *exec.Cmd {
@@ -177,6 +187,11 @@ func (g *Git) commandWith(ctx context.Context, config []string, gitDir, workTree
 // run returns a call's standard output, or an error carrying its standard error.
 func (g *Git) run(ctx context.Context, mirror, workTree string, args ...string) ([]byte, error) {
 	return output(g.command(ctx, mirror, workTree, args...), args[0])
+}
+
+// read is run for a call that only reads.
+func (g *Git) read(ctx context.Context, mirror, workTree string, args ...string) ([]byte, error) {
+	return output(g.readCommand(ctx, mirror, workTree, args...), args[0])
 }
 
 // output runs cmd for git's name subcommand.

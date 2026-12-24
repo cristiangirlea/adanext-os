@@ -3066,6 +3066,15 @@ count as a known zero or be left out of totals.
     while the connection holds.
   - **The page** stays as it is, with what the user typed in it. The tool window looks for `adad` before
     it loads the page, and shows a note with "Try again" in its place when there is none.
+- **2026-12-24, a snapshot tries once more by itself when the repository changes under it (#265).** An
+  IDE saves its own files, such as `.idea/*.xml`, when it likes, and a project that does not ignore
+  them could fail its snapshot for that. The second try starts from the beginning and takes the
+  repository as it is by then, the chosen files included. It can refuse for a reason of its own, such
+  as a merge now in progress. If the repository changes again, the answer is still 409
+  `source_changed` and nothing is stored. An editor waits 30 seconds for the answer, so there is no
+  second try when the first took 10 seconds or more, and one still waiting for git 25 seconds after
+  the first began gives up and answers `source_changed` too. The fingerprint still covers every
+  untracked file, so the rule for what makes a snapshot consistent has not changed.
 
 ## Owner actions pending
 
