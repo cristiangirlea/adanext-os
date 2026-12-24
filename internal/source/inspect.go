@@ -124,6 +124,8 @@ type Inspector struct {
 	// Test seams in Capture: after its first inspection, before the second,
 	// and in readSelected between the link check and the open and after the read.
 	afterInspect, beforeRecheck, beforeOpen, afterRead func()
+	// Tests replace captureRetryWithin and captureWithin with these, when not zero.
+	retryWithin, captureWithin time.Duration
 }
 
 // Inspect reads the repository whose work tree root is path. Blockers are
@@ -275,14 +277,14 @@ func (in *Inspector) inspectMirror(ctx context.Context, path, mirror, boundary s
 	if err := writeMirror(mirror, src); err != nil {
 		return r, nil, fmt.Errorf("build mirror: %w", err)
 	}
-	out, err := in.Git.run(ctx, mirror, root, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames")
+	out, err := in.Git.read(ctx, mirror, root, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames")
 	if err != nil {
 		return r, nil, err
 	}
 	r.Status = parseStatus(out)
 	r.findProvider(idx)
 	if r.Identity.Head != "" {
-		out, err := in.Git.run(ctx, mirror, root, "log", "-n", "20", "--no-decorate", "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%s%x1e", "HEAD", "--")
+		out, err := in.Git.read(ctx, mirror, root, "log", "-n", "20", "--no-decorate", "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%s%x1e", "HEAD", "--")
 		if err != nil {
 			return r, nil, err
 		}

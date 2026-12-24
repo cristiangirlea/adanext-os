@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGitVersionsWithoutTheCloneFixesAreRefused(t *testing.T) {
@@ -87,6 +88,53 @@ func TestResolveAcceptsAFixedGitByAbsolutePath(t *testing.T) {
 	}
 	if !filepath.IsAbs(g.Path) || !strings.EqualFold(g.Path, path) || g.Version != "git version 2.39.4" {
 		t.Fatalf("git = %+v", g)
+	}
+}
+
+func TestACancelledReadDoesNotWaitForAChildOfGit(t *testing.T) {
+	for name, read := range map[string]func(*Git, context.Context) error{
+		"read": func(g *Git, ctx context.Context) error {
+			_, err := g.read(ctx, "", "", "hold")
+			return err
+		},
+		"runCapped": func(g *Git, ctx context.Context) error {
+			_, err := g.runCapped(ctx, "", "", 1<<10, "hold")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := fakeGit(t, "git version 2.46.0")
+			g, err := Resolve(context.Background(), tempDir(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			held := filepath.Join(filepath.Dir(path), "held")
+			isHeld := func() bool { _, err := os.Stat(held); return err == nil }
+			t.Cleanup(func() {
+				write(t, filepath.Join(filepath.Dir(path), "stop"), "")
+				for range 200 {
+					if !isHeld() {
+						return
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+			})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			go func() {
+				for ctx.Err() == nil && !isHeld() {
+					time.Sleep(10 * time.Millisecond)
+				}
+				cancel()
+			}()
+			// Git for Windows is found as a wrapper: ending it leaves the real git, and its output open.
+			if err := read(g, ctx); err == nil {
+				t.Fatal("a cancelled read succeeded")
+			}
+			if !isHeld() {
+				t.Fatal("the read waited for the child to end")
+			}
+		})
 	}
 }
 
