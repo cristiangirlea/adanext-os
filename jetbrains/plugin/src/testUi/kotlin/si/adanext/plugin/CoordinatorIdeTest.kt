@@ -6,6 +6,7 @@ import com.intellij.driver.client.utility
 import com.intellij.driver.model.RdTarget
 import com.intellij.driver.sdk.Project
 import com.intellij.driver.sdk.getOpenProjects
+import com.intellij.driver.sdk.singleProject
 import com.intellij.ide.starter.project.LocalProjectInfo
 import com.intellij.ide.starter.project.NoProject
 import java.nio.file.Files
@@ -15,6 +16,10 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
 import kotlin.io.path.readText
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -94,6 +99,112 @@ class CoordinatorIdeTest : IdeFixture() {
                 assertStatus(IdeStage.STARTING)
                 fixture.releaseLauncher()
                 assertStatus(IdeStage.CONNECTED)
+            }
+        }
+    }
+
+    @Test
+    fun `a stopped adad stays stopped until the user connects again`() {
+        fun launches() = if (launcherLog.exists()) launcherLog.readLines().size else 0
+        withLauncher {
+            withCoordinator {
+                run("testseed", "seed", location.stateDir)
+                launchIde("reconnect", LocalProjectInfo(project("reconnect")), setting = binary("launcher")) {
+                    assertStatus(IdeStage.CONNECTED)
+                    val project = singleProject()
+                    val panel = ProbedPanel(service<PanelsRef>(project), service<ToolWindowsRef>(project))
+                    val tasks = service<TasksRef>(project)
+                    val ide = Ide(tasks)
+                    fun widget(text: String) = await("the widget never showed \"$text\"; it says ${tasks.widgetText()}") { tasks.widgetText() == text }
+                    panel.open()
+                    val created = panel.value("createTask", buildJsonObject {
+                        put("project", "project")
+                        put("objective", "hold until adad stops")
+                    }).jsonObject
+                    val ready = panel.value("ready", created.text("id"), created.getValue("revision")).jsonObject
+                    val backend = panel.value("capabilities").jsonObject.getValue("backends").jsonArray.first().jsonObject.getValue("backend")
+                    panel.value("start", ready.text("id"), ready.getValue("revision"), buildJsonObject {
+                        put("backend", backend)
+                        put("model", "")
+                        put("effort", "")
+                        put("mode", "readonly")
+                    })
+                    widget("Ada: running")
+
+                    // Nothing is asked here: the followed task's stream and reads notice the stop. The
+                    // reads go on every five seconds and must not start adad.
+                    stopFixture()
+                    widget("Ada: Disconnected")
+                    assertEquals("Ada lost its connection to adad.", panel.note())
+                    Thread.sleep(12_000)
+                    assertEquals(0, launches(), "the plugin started an adad the user had stopped")
+                    assertEquals("Ada: Disconnected", tasks.widgetText())
+
+                    tasks.clickWidget()
+                    widget("Ada: Starting")
+                    assertEquals("Starting adad", panel.note())
+                    fixture.releaseLauncher()
+                    await("the bar stayed after the reconnection") { panel.note().isEmpty() }
+                    assertEquals(1, launches())
+                    assertEquals("hold until adad stops", panel.value("getTask", created.text("id")).jsonObject.text("objective"))
+                    assertEquals(1, panel.loads(), "a page in use loaded again")
+
+                    stopFixture()
+                    assertEquals("coordinator_unreachable", panel.refusal("listTasks"))
+                    await("the panel never showed the loss") { panel.note().isNotEmpty() }
+                    panel.tryAgain()
+                    await("the bar stayed after \"Try again\"") { panel.note().isEmpty() }
+                    assertEquals(2, launches())
+                    panel.value("listTasks")
+                    assertEquals(1, panel.loads(), "a page in use loaded again")
+
+                    // An action under way when adad stops fails; begun again, it starts adad.
+                    val waiting = panel.value("createTask", buildJsonObject {
+                        put("project", "project")
+                        put("objective", "never started")
+                    }).jsonObject
+                    panel.value("ready", waiting.text("id"), waiting.getValue("revision"))
+                    ide.invoke("startTask")
+                    ide.popup("Start a task")
+                    stopFixture()
+                    ide.choose("Start a task", "never started")
+                    ide.popup("Start \"never started\"")
+                    ide.accept()
+                    assertEquals("Ada could not start the task: Ada lost its connection to adad.", ide.notice())
+                    assertEquals(2, launches(), "an action's later call started an adad the user had stopped")
+                    ide.invoke("startTask")
+                    ide.popup("Start a task")
+                    ide.dismiss()
+                    assertEquals(3, launches())
+
+                    // A panel opened on a stop no one has noticed (a draft has no stream) only looks.
+                    val draft = panel.value("createTask", buildJsonObject {
+                        put("project", "project")
+                        put("objective", "a draft")
+                    }).jsonObject
+                    panel.send("probe-opened") { put("task", draft.text("id")) }
+                    widget("Ada: draft")
+                    panel.close()
+                    stopFixture()
+                    panel.show()
+                    await("the panel never said adad is gone; it says ${panel.note()}") { panel.note() == "Ada lost its connection to adad." }
+                    assertEquals(3, launches(), "opening the panel started an adad the user had stopped")
+                    // Its note gives way to the page however the connection comes back.
+                    tasks.clickWidget()
+                    panel.loaded()
+                    assertEquals(4, launches())
+                    assertTrue(panel.value("listTasks").jsonArray.isNotEmpty())
+                    assertEquals("", panel.note())
+
+                    // The note's own "Try again".
+                    panel.close()
+                    stopFixture()
+                    panel.show()
+                    await("the panel never said adad is gone; it says ${panel.note()}") { panel.note() == "Ada lost its connection to adad." }
+                    panel.tryAgain()
+                    panel.loaded()
+                    assertEquals(5, launches())
+                }
             }
         }
     }

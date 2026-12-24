@@ -3051,6 +3051,21 @@ count as a known zero or be left out of totals.
   is checked against the task's root folder, which names the newest commit: a newer attempt may have
   removed it. The JetBrains plugin, which reads a set once and keeps it in memory, checks its deleted
   files the same way, once after the whole set is read (#280).
+- **2026-12-24, the JetBrains plugin notices that `adad` stopped, and starts it again only when asked (#262).**
+  - **Noticing.** A call that cannot reach `adad`, or an event stream that cannot open again, marks the
+    connection lost: the status bar says "Ada: Disconnected" and an open page gets a bar with "Try
+    again". There is no poll of its own, so an IDE that shows no page and follows no task notices when
+    Ada is next used there. An answer counts only when the status has not changed since its call was
+    sent.
+  - **Starting it again** takes the user: a click on the status bar, "Try again", an action in the Ada
+    menu, or a changed coordinator path. The rule is the start-up one: a running `adad` first, else the
+    binary the setting names. An action starts it with its first call only.
+  - **Everything else only looks:** a project or a tool window that opens, an action's later calls and
+    the followed task's reads, which go on every five seconds. They would otherwise undo "Quit Ada and
+    stop work". They do find an `adad` that something else started. A project that opens asks nothing
+    while the connection holds.
+  - **The page** stays as it is, with what the user typed in it. The tool window looks for `adad` before
+    it loads the page, and shows a note with "Try again" in its place when there is none.
 
 ## Owner actions pending
 

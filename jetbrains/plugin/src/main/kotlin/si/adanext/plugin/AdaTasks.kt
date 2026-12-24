@@ -59,20 +59,21 @@ internal class AdaTasks(private val project: Project) : ActionHost, PanelTasks, 
         override val id = UUID.randomUUID().toString()
         override fun alive() = !disposed
         override fun push(subId: String, message: JsonObject) {
+            service<CoordinatorConnection>().streamed(message)
             pushes[subId]?.invoke(message)
         }
     }
     private val dispatcher = lazy { Dispatcher(AdaClient(endpoint(coordinatorLocation(System.getenv())))) }
 
     private val follower = Follower(
-        read = { call("getTask", JsonPrimitive(it)) },
+        read = { send("getTask", JsonPrimitive(it)) },
         subscribe = { attempt, push ->
             val id = "follow-${subscriptions.incrementAndGet()}"
             pushes[id] = push
-            val opened = call("subscribe", JsonPrimitive(id), JsonPrimitive(attempt)).accepted
+            val opened = send("subscribe", JsonPrimitive(id), JsonPrimitive(attempt)).accepted
             val close = {
                 pushes.remove(id)
-                if (opened) call("unsubscribe", JsonPrimitive(id))
+                if (opened) send("unsubscribe", JsonPrimitive(id))
             }
             close
         },
@@ -91,14 +92,34 @@ internal class AdaTasks(private val project: Project) : ActionHost, PanelTasks, 
     )
     internal val test = if (isTestMode(System.getProperty("idea.is.integration.test"))) TasksTestView() else null
 
-    fun run(action: (AdaTasks) -> Unit) = AppExecutorUtil.getAppExecutorService().execute {
-        if (!disposed) action(this)
+    // Only the first call of a user's action may start adad. Its later calls and the followed task's
+    // reads never do: they would undo a stop the user asked for meanwhile.
+    private inner class UserAction : ActionHost by this@AdaTasks {
+        private val connecting = lazy { service<CoordinatorConnection>().reach() }
+
+        override fun call(method: String, vararg args: JsonElement): JsonObject {
+            if (!disposed) runCatching { connecting.value.join() }
+            return this@AdaTasks.call(method, *args)
+        }
     }
 
-    override fun call(method: String, vararg args: JsonElement): JsonObject = try {
+    fun run(action: AdaTasks.(ActionHost) -> Unit) = AppExecutorUtil.getAppExecutorService().execute {
+        if (!disposed) action(UserAction())
+    }
+
+    override fun call(method: String, vararg args: JsonElement): JsonObject {
         val connection = service<CoordinatorConnection>()
-        if (disposed || connection.connect().join() != ConnectionStatus.CONNECTED) unreachable(connection.tooltip())
-        else dispatcher.value.handle(caller, JsonPrimitive(method), JsonArray(args.toList()))
+        if (connection.status == ConnectionStatus.REMOTE) return unreachable(connection.tooltip())
+        val answer = send(method, *args)
+        // The connection's words say what the user can do about it.
+        return if (reached(method, answer) == false && connection.status != ConnectionStatus.CONNECTED) unreachable(connection.tooltip()) else answer
+    }
+
+    private fun send(method: String, vararg args: JsonElement): JsonObject = try {
+        if (disposed) unreachable("the project is closed")
+        else service<CoordinatorConnection>().call(method) {
+            dispatcher.value.handle(caller, JsonPrimitive(method), JsonArray(args.toList()))
+        }
     } catch (error: Exception) {
         unreachable(error.message ?: "adad is not reachable")
     }
@@ -116,7 +137,7 @@ internal class AdaTasks(private val project: Project) : ActionHost, PanelTasks, 
     override fun refresh() = follower.refresh()
     val followed: String? get() = follower.followed
 
-    fun showChanges() = showChanges(this, ChangesView(project, { followed }, test), AppExecutorUtil.getAppExecutorService())
+    fun showChanges(host: ActionHost) = showChanges(host, ChangesView(project, { followed }, test), AppExecutorUtil.getAppExecutorService())
 
     override fun trusted() = TrustedProjects.isProjectTrusted(project)
 
@@ -194,7 +215,7 @@ internal class AdaTasks(private val project: Project) : ActionHost, PanelTasks, 
     }
 }
 
-internal abstract class AdaAction(private val action: (AdaTasks) -> Unit) : DumbAwareAction() {
+internal abstract class AdaAction(private val action: AdaTasks.(ActionHost) -> Unit) : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
 
     override fun update(event: AnActionEvent) {
@@ -206,7 +227,7 @@ internal abstract class AdaAction(private val action: (AdaTasks) -> Unit) : Dumb
     }
 }
 
-internal class StartTaskAction : AdaAction(::startTask)
-internal class CancelTaskAction : AdaAction(::cancelTask)
-internal class FollowTaskAction : AdaAction(::followTask)
-internal class ShowChangesAction : AdaAction({ it.showChanges() })
+internal class StartTaskAction : AdaAction({ startTask(it) })
+internal class CancelTaskAction : AdaAction({ cancelTask(it) })
+internal class FollowTaskAction : AdaAction({ followTask(it) })
+internal class ShowChangesAction : AdaAction({ showChanges(it) })

@@ -18,6 +18,7 @@ import com.intellij.ui.content.ContentFactory
 import com.intellij.ui.jcef.JBCefApp
 import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -34,11 +35,13 @@ import java.awt.GridBagLayout
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.swing.JComponent
 import javax.swing.JPanel
 
 internal const val TOOL_WINDOW_ID = "Ada"
 private const val BUNDLE = "/adanext-ui"
+private const val TRY_AGAIN = "Try again"
 internal const val NO_BROWSER =
     "Ada's panel needs the IDE's embedded browser, which is not available here."
 
@@ -50,6 +53,7 @@ class AdaToolWindowFactory : ToolWindowFactory, DumbAware {
 /** The project's panel. Removing its content or closing the project ends the page and its streams. */
 @Service(Service.Level.PROJECT)
 class AdaPanels(private val project: Project) {
+    private val panels = CopyOnWriteArrayList<AdaPanel>()
     @Volatile private var probed: AdaPanel? = null
     // How far ahead of the real clock the panels' folder choices are read; 0 outside the IDE tests.
     @Volatile private var clockAhead = 0L
@@ -59,10 +63,14 @@ class AdaPanels(private val project: Project) {
         val content = ContentFactory.getInstance().createContent(panel.component, null, false)
         content.isCloseable = false
         content.setDisposer(panel)
+        panels += panel
+        Disposer.register(panel) { panels -= panel }
         toolWindow.contentManager.addContent(content)
         probed = panel.takeIf { probe != null }
         panel.connect()
     }
+
+    internal fun connectionChanged() = panels.forEach(AdaPanel::connectionChanged)
 
     // The IDE tests' view of the page: a script of theirs that runs before the page's own, and what
     // it posts back. The IDE's own test mode is the only one that has it.
@@ -99,6 +107,15 @@ class AdaPanels(private val project: Project) {
         return checkNotNull(probed).replies()
     }
 
+    // What the panel says of the connection, empty over a page that has it.
+    fun noteForTest(): String {
+        var text = ""
+        onEdt { text = checkNotNull(probed).note() }
+        return text
+    }
+
+    fun tryAgainForTest() = onEdt { checkNotNull(probed).tryAgain() }
+
     private fun onEdt(run: () -> Unit) {
         requireTestMode()
         ApplicationManager.getApplication().invokeAndWait(run)
@@ -123,20 +140,36 @@ internal fun panelView(disposed: Boolean, status: ConnectionStatus?, tooltip: ()
     else -> PanelView.Page
 }
 
+// The bar over a loaded page whose connection is gone.
+internal fun panelBar(status: ConnectionStatus, tooltip: () -> String): PanelView.Note? = when (status) {
+    ConnectionStatus.CONNECTED -> null
+    ConnectionStatus.CHECKING, ConnectionStatus.STARTING -> PanelView.Note(tooltip(), retry = false)
+    else -> PanelView.Note(tooltip(), retry = true)
+}
+
 internal class AdaPanel(private val project: Project, private val probe: String?, private val now: () -> Long) : Disposable.Parent {
     val component = JPanel(BorderLayout())
     @Volatile private var disposed = false
     private var browser: PanelBrowser? = null
+    private var bar: JComponent? = null
+    // A note stands in the page's place, and another attempt could end it.
+    private var waiting = false
     private val replies = mutableListOf<JsonObject>()
 
     fun connect(again: Boolean = false) {
         val connection = service<CoordinatorConnection>()
+        waiting = false
         show(message(ConnectionStatus.CHECKING.tooltip))
-        connection.connect(retryWhenBusy = again).whenComplete { status, _ ->
+        (if (again) connection.connect(retryWhenBusy = true) else connection.look()).whenComplete { status, _ ->
             ApplicationManager.getApplication().invokeLater {
                 when (val view = panelView(disposed, status, connection::tooltip, JBCefApp::isSupported)) {
                     null -> {}
-                    is PanelView.Note -> show(message(view.text, view.retry))
+                    is PanelView.Note -> {
+                        show(message(view.text, view.retry))
+                        waiting = view.retry
+                        // It may be connected again already.
+                        connectionChanged()
+                    }
                     PanelView.Page -> load()
                 }
             }
@@ -145,14 +178,18 @@ internal class AdaPanel(private val project: Project, private val probe: String?
 
     private fun load() {
         lateinit var opened: PanelBrowser
+        val connection = service<CoordinatorConnection>()
         val caller = object : Caller {
             override val id = UUID.randomUUID().toString()
             override fun alive() = !disposed
-            override fun push(subId: String, message: JsonObject) = opened.post(buildJsonObject {
-                put("type", "event")
-                put("subId", subId)
-                put("message", message)
-            }.toString())
+            override fun push(subId: String, message: JsonObject) {
+                connection.streamed(message)
+                opened.post(buildJsonObject {
+                    put("type", "event")
+                    put("subId", subId)
+                    put("message", message)
+                }.toString())
+            }
         }
         val tasks = project.service<AdaTasks>()
         val dispatcher = Dispatcher(
@@ -162,7 +199,8 @@ internal class AdaPanel(private val project: Project, private val probe: String?
         )
         val session = PanelSession(
             calls = object : PanelCalls {
-                override fun handle(method: JsonElement?, args: JsonElement?) = dispatcher.handle(caller, method, args)
+                override fun handle(method: JsonElement?, args: JsonElement?) =
+                    connection.call((method as? JsonPrimitive)?.content) { dispatcher.handle(caller, method, args) }
                 override fun drop() = dispatcher.drop(caller.id)
                 override fun close() = dispatcher.close()
             },
@@ -190,7 +228,33 @@ internal class AdaPanel(private val project: Project, private val probe: String?
         browser = opened
         show(opened.component)
         opened.load()
+        connectionChanged()
     }
+
+    // On the event thread.
+    fun connectionChanged() {
+        if (disposed) return
+        val connection = service<CoordinatorConnection>()
+        val status = connection.status
+        if (browser == null) {
+            if (waiting && status == ConnectionStatus.CONNECTED) connect()
+            return
+        }
+        bar?.let(component::remove)
+        bar = panelBar(status, connection::tooltip)?.let { note ->
+            // In a narrow tool window the text is cut short, never the link.
+            JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
+                border = JBUI.Borders.empty(4, 12)
+                add(JBLabel(note.text).apply { toolTipText = tooltipHtml(note.text) }, BorderLayout.CENTER)
+                if (note.retry) add(ActionLink(TRY_AGAIN) { connection.connect(retryWhenBusy = true) }, BorderLayout.EAST)
+            }.also { component.add(it, BorderLayout.NORTH) }
+        }
+        component.revalidate()
+        component.repaint()
+    }
+
+    fun note(): String = UIUtil.findComponentOfType(component, JBLabel::class.java)?.text.orEmpty()
+    fun tryAgain() = checkNotNull(UIUtil.findComponentOfType(component, ActionLink::class.java)) { "no \"$TRY_AGAIN\"" }.doClick()
 
     private fun probeReply(text: String): Boolean {
         if (probe == null) return false
@@ -214,7 +278,7 @@ internal class AdaPanel(private val project: Project, private val probe: String?
         border = JBUI.Borders.empty(12)
         val constraints = java.awt.GridBagConstraints().apply { gridx = 0 }
         add(JBLabel(text).apply { setAllowAutoWrapping(true) }, constraints)
-        if (retry) add(ActionLink("Try again") { connect(again = true) }, constraints)
+        if (retry) add(ActionLink(TRY_AGAIN) { connect(again = true) }, constraints)
     }
 
     // Children go first, so the caller must be gone before them.

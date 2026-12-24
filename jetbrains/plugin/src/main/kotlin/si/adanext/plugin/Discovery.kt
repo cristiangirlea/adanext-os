@@ -11,6 +11,7 @@ internal enum class ConnectionStatus(val text: String, val tooltip: String) {
     NOT_FOUND("Ada: Not found", "Set Ada coordinator path in Settings to the absolute path of adad."),
     REMOTE("Ada: Local only", "Ada is unavailable in remote development."),
     FAILED("Ada: Connection failed", "Ada could not connect to adad."),
+    LOST("Ada: Disconnected", "Ada lost its connection to adad."),
 }
 
 private val drivePath = Regex("^[A-Za-z]:[/\\\\]")
@@ -28,8 +29,13 @@ internal fun widgetOpened(status: ConnectionStatus, connect: () -> Unit) {
     if (status == ConnectionStatus.CHECKING) connect()
 }
 
+internal fun projectOpened(status: ConnectionStatus, look: () -> Unit) {
+    // The status widget may have connected just before: asking adad again would say nothing new.
+    if (status != ConnectionStatus.CONNECTED) look()
+}
+
 internal fun widgetClick(status: ConnectionStatus, retry: () -> Unit, openSettings: () -> Unit) {
-    if (status == ConnectionStatus.FAILED) retry() else openSettings()
+    if (status == ConnectionStatus.FAILED || status == ConnectionStatus.LOST) retry() else openSettings()
 }
 
 internal fun discover(
@@ -50,6 +56,14 @@ internal fun discover(
 internal class FirstConnection(private val executor: Executor) {
     private var attempt: CompletableFuture<ConnectionStatus>? = null
     private var retryRequested = false
+
+    // Replaces what the last attempt found; false while one runs, or before the first.
+    @Synchronized
+    fun settle(status: ConnectionStatus): Boolean {
+        if (attempt?.isDone != true) return false
+        attempt = CompletableFuture.completedFuture(status)
+        return true
+    }
 
     @Synchronized
     fun run(retryWhenBusy: Boolean = false, connect: () -> ConnectionStatus): CompletableFuture<ConnectionStatus> {

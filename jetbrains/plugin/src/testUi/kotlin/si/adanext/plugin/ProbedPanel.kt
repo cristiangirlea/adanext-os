@@ -24,7 +24,14 @@ internal class ProbedPanel(private val panels: PanelsRef, private val toolWindow
     fun open() {
         // Tool windows are registered a moment after the project opens.
         await("the Ada tool window was never registered") { toolWindows.getToolWindow("Ada") != null }
-        panels.openForTest(probeSource)
+        show()
+        loaded()
+    }
+
+    // The panel alone, which shows a note instead of its page without a connection.
+    fun show() = panels.openForTest(probeSource)
+
+    fun loaded() {
         await("the page did not load") { loads() == 1 }
         awaitApp()
     }
@@ -34,6 +41,8 @@ internal class ProbedPanel(private val panels: PanelsRef, private val toolWindow
     // after it has said it loaded, and the page's messages arrive in order.
     fun awaitApp() = await("the app did not render") { ask("probe-state")["rendered"] == JsonPrimitive(true) }
 
+    fun note() = panels.noteForTest()
+    fun tryAgain() = panels.tryAgainForTest()
     fun close() = panels.closeForTest()
     fun closeProject() = panels.closeProjectForTest()
     fun replies(): List<JsonObject> = Json.parseToJsonElement(panels.repliesForTest()).jsonArray.map { it.jsonObject }
@@ -106,4 +115,6 @@ interface PanelsRef {
     fun ageFoldersForTest(millis: Long)
     fun postForTest(json: String)
     fun repliesForTest(): String
+    fun noteForTest(): String
+    fun tryAgainForTest()
 }
